@@ -28,6 +28,8 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
   const isLoadingTrack = useMobilePlayerStore((s) => s.isLoadingTrack);
   const shuffle = useMobilePlayerStore((s) => s.shuffle);
   const repeatMode = useMobilePlayerStore((s) => s.repeatMode);
+  const autoplayEnabled = useMobilePlayerStore((s) => s.autoplayEnabled);
+  const isFetchingAutoplay = useMobilePlayerStore((s) => s.isFetchingAutoplay);
   const error = useMobilePlayerStore((s) => s.error);
 
   const togglePlayPause = useMobilePlayerStore((s) => s.togglePlayPause);
@@ -36,6 +38,7 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
   const playIndex = useMobilePlayerStore((s) => s.playIndex);
   const toggleShuffle = useMobilePlayerStore((s) => s.toggleShuffle);
   const cycleRepeatMode = useMobilePlayerStore((s) => s.cycleRepeatMode);
+  const toggleAutoplay = useMobilePlayerStore((s) => s.toggleAutoplay);
 
   const [showQueue, setShowQueue] = useState(false);
   const [barWidth, setBarWidth] = useState(1);
@@ -106,7 +109,21 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
 
         {showQueue ? (
           <View style={styles.queueWrap}>
-            <Text style={styles.queueHeading}>KOLEJKA ({queue.length})</Text>
+            <View style={styles.queueHeaderRow}>
+              <Text style={styles.queueHeading}>KOLEJKA ({queue.length})</Text>
+              <TouchableOpacity
+                style={autoplayEnabled ? styles.pillAccent : styles.pill}
+                onPress={toggleAutoplay}
+              >
+                <Text style={autoplayEnabled ? styles.pillAccentText : styles.pillText}>
+                  {isFetchingAutoplay
+                    ? '✦ Dobieram…'
+                    : autoplayEnabled
+                      ? '✦ Autoplay: Wł.'
+                      : '✦ Autoplay: Wył.'}
+                </Text>
+              </TouchableOpacity>
+            </View>
             <FlatList
               data={queue}
               keyExtractor={(item, idx) => `${item.id}-${idx}`}
@@ -223,23 +240,35 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
               </TouchableOpacity>
             </View>
 
-            {/* Bottom pills (matching board 02 pill styling) */}
+            {/* Bottom pills (matching board 02 pill styling + Autoplay toggle) */}
             <View style={styles.pillsRow}>
+              <TouchableOpacity
+                style={autoplayEnabled ? styles.pillAccent : styles.pill}
+                onPress={toggleAutoplay}
+              >
+                <Text style={autoplayEnabled ? styles.pillAccentText : styles.pillText}>
+                  {isFetchingAutoplay
+                    ? '✦ Autoplay: AI…'
+                    : autoplayEnabled
+                      ? '✦ Autoplay: Wł.'
+                      : '✦ Autoplay: Wył.'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.pill}
+                onPress={() => setShowQueue(true)}
+              >
+                <Text style={styles.pillText}>Kolejka ({queue.length})</Text>
+              </TouchableOpacity>
               <View style={styles.pill}>
                 <Text style={styles.pillText}>
                   {playback?.mode === 'PRESIGNED_URL'
-                    ? 'Źródło: R2 Direct'
+                    ? 'R2 Direct'
                     : playback?.mode === 'PROXY_STREAM'
-                      ? 'Źródło: Live Stream'
-                      : `Źródło: ${formatProviderLabel(currentTrack.sourceProvider)}`}
+                      ? 'Live Stream'
+                      : formatProviderLabel(currentTrack.sourceProvider)}
                 </Text>
               </View>
-              <TouchableOpacity
-                style={styles.pillAccent}
-                onPress={() => setShowQueue(true)}
-              >
-                <Text style={styles.pillAccentText}>Kolejka ({queue.length})</Text>
-              </TouchableOpacity>
             </View>
 
             {/* Track info footer box */}
@@ -432,12 +461,17 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   queueWrap: { flex: 1, marginTop: 16 },
+  queueHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
   queueHeading: {
     fontSize: 12,
     fontWeight: '700',
     color: colors.textSubtle,
     letterSpacing: 0.6,
-    marginBottom: 12,
   },
   queueRow: {
     flexDirection: 'row',

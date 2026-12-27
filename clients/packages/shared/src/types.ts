@@ -4,6 +4,15 @@ export type PlaybackMode = 'PRESIGNED_URL' | 'PROXY_STREAM';
 
 export type RepeatMode = 'OFF' | 'ALL' | 'ONE';
 
+export type RecommendationReason =
+  | 'VECTOR_SIMILARITY'
+  | 'YTMUSIC_DISCOVERY'
+  | 'FORGOTTEN_FAVORITE'
+  | 'COLD_START_POPULAR'
+  | 'COLD_START_DISCOVERY'
+  | 'SESSION_AUTOPLAY'
+  | 'FALLBACK_CATALOG';
+
 export interface User {
   id: string;
   email: string;
@@ -133,6 +142,29 @@ export interface ListeningHistoryItem {
   completed: boolean;
   skipped: boolean;
   track: Track;
+}
+
+export interface RecommendedTrackItem {
+  track: Track;
+  isLiked: boolean;
+  score: number;
+  reason: RecommendationReason | string;
+}
+
+export interface HomeRecommendationsResponse {
+  coldStart: boolean;
+  items: RecommendedTrackItem[];
+}
+
+export interface AutoplayRequest {
+  trackIds: string[];
+  excludeTrackIds?: string[];
+  limit?: number;
+}
+
+export interface AutoplayRecommendationsResponse {
+  seedTrackIds: string[];
+  items: RecommendedTrackItem[];
 }
 
 export interface PageResponse<T> {

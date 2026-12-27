@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ListeningHistoryItem } from '@sonus/shared';
-import { Music, Trash2, X } from 'lucide-react';
+import { Music, Sparkles, Trash2, X } from 'lucide-react';
 import { apiClient, usePlayerStore } from '../lib/sonus';
 
 interface QueueDrawerProps {
@@ -14,10 +14,13 @@ export function QueueDrawer({ onClose }: QueueDrawerProps) {
   const queue = usePlayerStore((s) => s.queue);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const autoplayEnabled = usePlayerStore((s) => s.autoplayEnabled);
+  const isFetchingAutoplay = usePlayerStore((s) => s.isFetchingAutoplay);
   const playIndex = usePlayerStore((s) => s.playIndex);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
   const clearQueue = usePlayerStore((s) => s.clearQueue);
+  const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
 
   useEffect(() => {
     if (tab !== 'recent') {
@@ -155,6 +158,20 @@ export function QueueDrawer({ onClose }: QueueDrawerProps) {
                 </div>
               ))
             )}
+          </div>
+
+          <div className="queue-autoplay-box">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Sparkles size={14} color={autoplayEnabled ? '#FF6A3D' : '#6B6874'} />
+              <span style={{ fontSize: 12, fontWeight: 600 }}>Autoplay AI</span>
+            </div>
+            <button
+              type="button"
+              className={`autoplay-pill ${autoplayEnabled ? 'active' : ''}`}
+              onClick={toggleAutoplay}
+            >
+              {isFetchingAutoplay ? 'Dobieram…' : autoplayEnabled ? 'Włączony' : 'Wyłączony'}
+            </button>
           </div>
         </>
       ) : (

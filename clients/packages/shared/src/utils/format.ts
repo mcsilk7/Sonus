@@ -25,3 +25,22 @@ export function formatProviderLabel(provider: SourceProvider): string {
       return 'Lokalny';
   }
 }
+
+export function formatRecommendationReason(reason: string): string {
+  switch (reason) {
+    case 'VECTOR_SIMILARITY':
+      return 'Dopasowane AI';
+    case 'YTMUSIC_DISCOVERY':
+      return 'Odkrycie';
+    case 'FORGOTTEN_FAVORITE':
+      return 'Zapomniany hit';
+    case 'COLD_START_POPULAR':
+      return 'Popularne';
+    case 'COLD_START_DISCOVERY':
+      return 'Na czasie';
+    case 'SESSION_AUTOPLAY':
+      return 'Autoplay AI';
+    default:
+      return 'Dla Ciebie';
+  }
+}

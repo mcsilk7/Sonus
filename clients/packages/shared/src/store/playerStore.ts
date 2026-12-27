@@ -16,6 +16,8 @@ export interface PlayerState {
   isMuted: boolean;
   repeatMode: RepeatMode;
   shuffle: boolean;
+  autoplayEnabled: boolean;
+  isFetchingAutoplay: boolean;
   error: string | null;
 
   playTrack: (track: Track, contextQueue?: Track[]) => Promise<void>;
@@ -35,14 +37,20 @@ export interface PlayerState {
   toggleMute: () => void;
   cycleRepeatMode: () => void;
   toggleShuffle: () => void;
+  toggleAutoplay: () => void;
+  setAutoplayEnabled: (enabled: boolean) => void;
+  fetchAutoplayTracks: () => Promise<Track[]>;
   syncTrackLiked: (trackId: string, liked: boolean) => void;
   reset: () => void;
 }
 
 const MIN_SKIP_REPORT_MS = 1000;
+const AUTOPLAY_PREFETCH_THRESHOLD = 1;
+const AUTOPLAY_BATCH_LIMIT = 8;
 
 export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerState> {
   let loadSequence = 0;
+  let autoplayInFlight: Promise<Track[]> | null = null;
 
   const reportHistoryFireAndForget = (
     track: Track | null,
@@ -69,6 +77,76 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
   };
 
   return createStore<PlayerState>((set, get) => {
+    const fetchAutoplayTracks = async (): Promise<Track[]> => {
+      if (autoplayInFlight) {
+        return autoplayInFlight;
+      }
+
+      const snapshot = get();
+      if (!snapshot.autoplayEnabled || snapshot.queue.length === 0 || snapshot.currentIndex < 0) {
+        return [];
+      }
+
+      const startSeed = Math.max(0, snapshot.currentIndex - 2);
+      const seedIds = snapshot.queue
+        .slice(startSeed, snapshot.currentIndex + 1)
+        .map((t) => t.id)
+        .filter((id, idx, arr) => arr.indexOf(id) === idx);
+
+      if (seedIds.length === 0) {
+        return [];
+      }
+
+      const excludeTrackIds = snapshot.queue.map((t) => t.id).slice(-150);
+
+      autoplayInFlight = (async () => {
+        set({ isFetchingAutoplay: true });
+        try {
+          const response = await apiClient.getAutoplayRecommendations({
+            trackIds: seedIds,
+            excludeTrackIds,
+            limit: AUTOPLAY_BATCH_LIMIT,
+          });
+
+          const freshTracks: Track[] = [];
+          const existingIds = new Set(get().queue.map((t) => t.id));
+          for (const item of response.items ?? []) {
+            if (!item?.track?.id || existingIds.has(item.track.id)) {
+              continue;
+            }
+            existingIds.add(item.track.id);
+            freshTracks.push({
+              ...item.track,
+              liked: item.isLiked ?? item.track.liked,
+            });
+          }
+
+          if (freshTracks.length > 0 && get().queue.length > 0) {
+            set((state) => ({ queue: [...state.queue, ...freshTracks] }));
+          }
+          return freshTracks;
+        } catch {
+          return [];
+        } finally {
+          set({ isFetchingAutoplay: false });
+          autoplayInFlight = null;
+        }
+      })();
+
+      return autoplayInFlight;
+    };
+
+    const maybePrefetchAutoplay = (index: number): void => {
+      const state = get();
+      if (!state.autoplayEnabled || state.repeatMode === 'ONE' || state.queue.length === 0) {
+        return;
+      }
+      const remainingAfterCurrent = state.queue.length - 1 - index;
+      if (remainingAfterCurrent <= AUTOPLAY_PREFETCH_THRESHOLD) {
+        void fetchAutoplayTracks();
+      }
+    };
+
     const loadIndex = async (index: number): Promise<void> => {
       const { queue } = get();
       if (index < 0 || index >= queue.length) {
@@ -89,6 +167,8 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
         resolvedAudioUrl: null,
         error: null,
       });
+
+      maybePrefetchAutoplay(index);
 
       try {
         const playback = await apiClient.resolvePlayback(track.id);
@@ -137,6 +217,26 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
       return -1;
     };
 
+    const advanceOrAutoplay = async (): Promise<void> => {
+      const state = get();
+      const targetIndex = pickNextIndex(state);
+      if (targetIndex >= 0) {
+        await loadIndex(targetIndex);
+        return;
+      }
+
+      if (state.autoplayEnabled && state.currentTrack) {
+        const prevLength = state.queue.length;
+        const appended = await fetchAutoplayTracks();
+        if (appended.length > 0 && get().queue.length > prevLength) {
+          await loadIndex(prevLength);
+          return;
+        }
+      }
+
+      set({ isPlaying: false, positionMs: 0 });
+    };
+
     return {
       queue: [],
       currentIndex: -1,
@@ -151,6 +251,8 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
       isMuted: false,
       repeatMode: 'OFF',
       shuffle: false,
+      autoplayEnabled: true,
+      isFetchingAutoplay: false,
       error: null,
 
       playTrack: async (track, contextQueue) => {
@@ -255,12 +357,7 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
           );
         }
 
-        const targetIndex = pickNextIndex(state);
-        if (targetIndex < 0) {
-          set({ isPlaying: false });
-          return;
-        }
-        await loadIndex(targetIndex);
+        await advanceOrAutoplay();
       },
 
       previousTrack: async () => {
@@ -300,12 +397,7 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
           return;
         }
 
-        const targetIndex = pickNextIndex(state);
-        if (targetIndex < 0) {
-          set({ isPlaying: false, positionMs: 0 });
-          return;
-        }
-        await loadIndex(targetIndex);
+        await advanceOrAutoplay();
       },
 
       togglePlayPause: () => {
@@ -345,6 +437,29 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
 
       toggleShuffle: () => set((state) => ({ shuffle: !state.shuffle })),
 
+      toggleAutoplay: () => {
+        const nextEnabled = !get().autoplayEnabled;
+        set({ autoplayEnabled: nextEnabled });
+        if (nextEnabled) {
+          const idx = get().currentIndex;
+          if (idx >= 0) {
+            maybePrefetchAutoplay(idx);
+          }
+        }
+      },
+
+      setAutoplayEnabled: (enabled) => {
+        set({ autoplayEnabled: enabled });
+        if (enabled) {
+          const idx = get().currentIndex;
+          if (idx >= 0) {
+            maybePrefetchAutoplay(idx);
+          }
+        }
+      },
+
+      fetchAutoplayTracks,
+
       syncTrackLiked: (trackId, liked) => {
         set((state) => ({
           queue: state.queue.map((item) => (item.id === trackId ? { ...item, liked } : item)),
@@ -367,6 +482,7 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
           isLoadingTrack: false,
           positionMs: 0,
           durationMs: 0,
+          isFetchingAutoplay: false,
           error: null,
         });
       },

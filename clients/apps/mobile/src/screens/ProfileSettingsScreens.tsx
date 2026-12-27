@@ -119,8 +119,10 @@ interface SettingsScreenProps {
 export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React.JSX.Element {
   const shuffle = useMobilePlayerStore((s) => s.shuffle);
   const repeatMode = useMobilePlayerStore((s) => s.repeatMode);
+  const autoplayEnabled = useMobilePlayerStore((s) => s.autoplayEnabled);
   const toggleShuffle = useMobilePlayerStore((s) => s.toggleShuffle);
   const cycleRepeatMode = useMobilePlayerStore((s) => s.cycleRepeatMode);
+  const toggleAutoplay = useMobilePlayerStore((s) => s.toggleAutoplay);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -134,6 +136,13 @@ export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React
 
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.sectionLabel}>ODTWARZANIE</Text>
+        <TouchableOpacity style={styles.row} onPress={toggleAutoplay}>
+          <Text style={styles.rowLabel}>Autoodtwarzanie (Autoplay AI)</Text>
+          <View style={[styles.switchTrack, autoplayEnabled ? styles.switchOn : styles.switchOff]}>
+            <View style={[styles.knob, autoplayEnabled ? styles.knobOn : styles.knobOff]} />
+          </View>
+        </TouchableOpacity>
+
         <TouchableOpacity style={styles.row} onPress={toggleShuffle}>
           <Text style={styles.rowLabel}>Odtwarzanie losowe</Text>
           <View style={[styles.switchTrack, shuffle ? styles.switchOn : styles.switchOff]}>
@@ -159,7 +168,7 @@ export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React
         </View>
         <View style={styles.row}>
           <Text style={styles.rowLabel}>O aplikacji</Text>
-          <Text style={styles.rowVal}>Sonus MVP 1.0</Text>
+          <Text style={styles.rowVal}>Sonus v1.1 AI</Text>
         </View>
         <TouchableOpacity style={[styles.row, styles.rowLast]} onPress={onLogout}>
           <Text style={styles.logoutText}>Wyloguj się</Text>

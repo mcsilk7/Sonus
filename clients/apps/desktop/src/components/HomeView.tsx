@@ -1,6 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import type { ListeningHistoryItem, PlaylistSummary, Track, User } from '@sonus/shared';
-import { Heart, Music, Play, Search } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  formatRecommendationReason,
+  type ListeningHistoryItem,
+  type PlaylistSummary,
+  type RecommendedTrackItem,
+  type Track,
+  type User,
+} from '@sonus/shared';
+import { Heart, Music, Play, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { apiClient, usePlayerStore } from '../lib/sonus';
 import type { ActiveView } from './Sidebar';
 import { TrackRow } from './TrackRow';
@@ -26,29 +33,56 @@ export function HomeView({
 }: HomeViewProps) {
   const [quickQuery, setQuickQuery] = useState('');
   const [recentHistory, setRecentHistory] = useState<ListeningHistoryItem[]>([]);
-  const [catalogTracks, setCatalogTracks] = useState<Track[]>([]);
+  const [recommendations, setRecommendations] = useState<RecommendedTrackItem[]>([]);
+  const [coldStart, setColdStart] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playQueue = usePlayerStore((s) => s.playQueue);
+
+  const loadRecommendations = useCallback(async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
+    }
+    try {
+      const recRes = await apiClient.getHomeRecommendations(20);
+      setRecommendations(recRes.items ?? []);
+      setColdStart(recRes.coldStart);
+    } catch {
+      // Fallback gracefully to catalog tracks if recommendation engine is temporarily unavailable
+      try {
+        const tracksRes = await apiClient.listTracks(undefined, 0, 15);
+        setRecommendations(
+          tracksRes.items.map((track) => ({
+            track,
+            isLiked: track.liked,
+            score: 0,
+            reason: 'FALLBACK_CATALOG',
+          }))
+        );
+        setColdStart(true);
+      } catch {
+        setRecommendations([]);
+      }
+    } finally {
+      if (isRefresh) {
+        setRefreshing(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       setLoading(true);
       try {
-        const [historyRes, tracksRes] = await Promise.all([
+        const [historyRes] = await Promise.all([
           apiClient.listHistory(0, 12).catch(() => null),
-          apiClient.listTracks(undefined, 0, 20).catch(() => null),
+          loadRecommendations(false),
         ]);
-        if (!active) {
-          return;
-        }
-        if (historyRes) {
+        if (active && historyRes) {
           setRecentHistory(historyRes.items);
-        }
-        if (tracksRes) {
-          setCatalogTracks(tracksRes.items);
         }
       } finally {
         if (active) {
@@ -60,7 +94,7 @@ export function HomeView({
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadRecommendations]);
 
   const handleQuickSearch = (e: FormEvent) => {
     e.preventDefault();
@@ -83,10 +117,18 @@ export function HomeView({
     }
   }
 
-  const hydratedCatalog = catalogTracks.map((t) => ({
-    ...t,
-    liked: likedOverrides[t.id] ?? t.liked,
-  }));
+  const hydratedRecommendations = recommendations.map((item) => {
+    const liked = likedOverrides[item.track.id] ?? item.isLiked ?? item.track.liked;
+    return {
+      ...item,
+      isLiked: liked,
+      track: {
+        ...item.track,
+        liked,
+      },
+    };
+  });
+  const recommendedTracks = hydratedRecommendations.map((r) => r.track);
 
   return (
     <>
@@ -103,7 +145,7 @@ export function HomeView({
         </form>
       </div>
 
-      {/* Ostatnio odtwarzane (cards matching board 12) */}
+      {/* Ostatnio odtwarzane */}
       <section className="section-block">
         <h3 className="section-heading">Ostatnio odtwarzane</h3>
         <div className="cards-row">
@@ -129,11 +171,7 @@ export function HomeView({
               onClick={() => onSelectView({ type: 'playlist', playlistId: pl.id })}
             >
               <div className="media-card-cover">
-                {pl.coverUrl ? (
-                  <img src={pl.coverUrl} alt={pl.name} />
-                ) : (
-                  <Music size={32} />
-                )}
+                {pl.coverUrl ? <img src={pl.coverUrl} alt={pl.name} /> : <Music size={32} />}
               </div>
               <div className="media-card-title">{pl.name}</div>
               <div className="media-card-sub">Playlista · {pl.trackCount}</div>
@@ -161,18 +199,20 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Warm Amber Feature Card ("DLA CIEBIE") */}
+      {/* Warm Amber Feature Card ("DLA CIEBIE") powered by AI Recommendations */}
       <button
         type="button"
         className="feature-banner"
         onClick={() => {
-          if (hydratedCatalog.length > 0) {
+          if (recommendedTracks.length > 0) {
             onSelectView({
               type: 'collection',
               kind: 'catalog',
-              title: 'Odkryj w tym tygodniu',
-              subtitle: `Katalog Sonus · ${hydratedCatalog.length} utworów gotowych do odtwarzania`,
-              tracks: hydratedCatalog,
+              title: coldStart ? 'Odkryj na start' : 'Odkryj w tym tygodniu',
+              subtitle: coldStart
+                ? `Popularne i odkrycia AI · ${recommendedTracks.length} utworów`
+                : `Rekomendacje AI (pgvector + odkrycia) · ${recommendedTracks.length} utworów`,
+              tracks: recommendedTracks,
             });
           } else {
             onSelectView({ type: 'search' });
@@ -180,37 +220,66 @@ export function HomeView({
         }}
       >
         <div className="feature-banner-content">
-          <span className="feature-banner-kicker">Dla Ciebie</span>
+          <span className="feature-banner-kicker">
+            Dla Ciebie {coldStart ? '· Na start' : '· AI'}
+          </span>
           <span className="feature-banner-title">Odkryj w tym tygodniu</span>
           <span className="feature-banner-desc">
-            {hydratedCatalog.length > 0
-              ? `${hydratedCatalog.length} utworów z Twojego katalogu YouTube, SoundCloud i R2`
+            {recommendedTracks.length > 0
+              ? coldStart
+                ? `${recommendedTracks.length} popularnych utworów i odkryć — słuchaj i polub kilka, by spersonalizować profil AI`
+                : `${recommendedTracks.length} utworów dobranych do Twojego gustu przez LAION-CLAP i odkrycia`
               : 'Przeszukaj YouTube, SoundCloud i lokalną bibliotekę, aby zbudować swoją kolekcję'}
           </span>
         </div>
-        {hydratedCatalog.length > 0 && (
+        {recommendedTracks.length > 0 && (
           <span
             className="circle-play-lg"
             onClick={(e) => {
               e.stopPropagation();
-              void playQueue(hydratedCatalog, 0);
+              void playQueue(recommendedTracks, 0);
             }}
-            title="Odtwórz katalog"
+            title="Odtwórz miks Dla Ciebie"
           >
             <Play size={18} fill="currentColor" />
           </span>
         )}
       </button>
 
-      {/* Polecane / Katalog utworów */}
+      {/* Sekcja "Dla Ciebie" z wynikami GET /api/v1/recommendations/home */}
       <section className="section-block">
-        <h3 className="section-heading">Polecane dla Ciebie</h3>
+        <div className="topbar-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Sparkles size={16} color="#FF6A3D" />
+            <h3 className="section-heading">Dla Ciebie</h3>
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={refreshing || loading}
+              onClick={() => void loadRecommendations(true)}
+            >
+              <RefreshCw size={13} /> {refreshing ? 'Odświeżanie…' : 'Odśwież'}
+            </button>
+            {recommendedTracks.length > 0 && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void playQueue(recommendedTracks, 0)}
+              >
+                <Play size={13} fill="currentColor" /> Odtwórz miks
+              </button>
+            )}
+          </div>
+        </div>
+
         {loading ? (
-          <div className="empty-state">Ładowanie rekomendacji...</div>
-        ) : hydratedCatalog.length === 0 ? (
+          <div className="empty-state">Dobieranie rekomendacji AI…</div>
+        ) : hydratedRecommendations.length === 0 ? (
           <div className="empty-state">
-            <h3>Brak utworów w bibliotece</h3>
-            <p>Użyj wyszukiwarki w górnym rogu, aby dodać i odtworzyć pierwsze utwory.</p>
+            <h3>Brak rekomendacji</h3>
+            <p>Użyj wyszukiwarki w górnym rogu, aby odtworzyć i polubić pierwsze utwory.</p>
           </div>
         ) : (
           <div className="track-table">
@@ -221,15 +290,24 @@ export function HomeView({
               <span />
               <span style={{ textAlign: 'right' }}>CZAS</span>
             </div>
-            {hydratedCatalog.slice(0, 8).map((track, idx) => (
+            {hydratedRecommendations.slice(0, 12).map((item, idx) => (
               <TrackRow
-                key={track.id}
-                track={track}
+                key={item.track.id}
+                track={item.track}
                 index={idx}
                 playlists={playlists}
-                onPlay={() => void playTrack(track, hydratedCatalog)}
+                onPlay={() => void playTrack(item.track, recommendedTracks)}
                 onToggleLike={(t) => void onToggleLike(t)}
                 onAddToPlaylist={(pid, tid) => void onAddToPlaylist(pid, tid)}
+                extraBadge={{
+                  label: formatRecommendationReason(item.reason),
+                  className:
+                    item.reason === 'VECTOR_SIMILARITY'
+                      ? 'badge-ai'
+                      : item.reason === 'FORGOTTEN_FAVORITE'
+                        ? 'badge-cached'
+                        : 'badge-soundcloud',
+                }}
               />
             ))}
           </div>

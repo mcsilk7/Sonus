@@ -15,8 +15,10 @@ import TrackPlayer from 'react-native-track-player';
 import {
   formatDurationMs,
   formatProviderLabel,
+  formatRecommendationReason,
   type ListeningHistoryItem,
   type PlaylistSummary,
+  type RecommendedTrackItem,
   type SourceProvider,
   type Track,
 } from '@sonus/shared';
@@ -64,6 +66,9 @@ export function App(): React.JSX.Element {
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
   const [history, setHistory] = useState<ListeningHistoryItem[]>([]);
   const [catalogTracks, setCatalogTracks] = useState<Track[]>([]);
+  const [homeRecommendations, setHomeRecommendations] = useState<RecommendedTrackItem[]>([]);
+  const [coldStart, setColdStart] = useState(false);
+  const [refreshingRecs, setRefreshingRecs] = useState(false);
 
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('playlists');
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
@@ -80,13 +85,27 @@ export function App(): React.JSX.Element {
     void ensureTrackPlayerSetup();
   }, [bootstrap]);
 
+  const loadHomeRecommendations = useCallback(async () => {
+    setRefreshingRecs(true);
+    try {
+      const recRes = await mobileApiClient.getHomeRecommendations(20);
+      setHomeRecommendations(recRes.items ?? []);
+      setColdStart(recRes.coldStart);
+    } catch {
+      // Keep existing list on transient error
+    } finally {
+      setRefreshingRecs(false);
+    }
+  }, []);
+
   const loadUserLibrary = useCallback(async () => {
     try {
-      const [plList, likesRes, histRes, tracksRes] = await Promise.all([
+      const [plList, likesRes, histRes, tracksRes, recRes] = await Promise.all([
         mobileApiClient.listPlaylists().catch(() => [] as PlaylistSummary[]),
         mobileApiClient.listLikes(0, 100).catch(() => null),
         mobileApiClient.listHistory(0, 30).catch(() => null),
         mobileApiClient.listTracks(undefined, 0, 50).catch(() => null),
+        mobileApiClient.getHomeRecommendations(20).catch(() => null),
       ]);
       setPlaylists(plList);
       if (likesRes) {
@@ -97,6 +116,10 @@ export function App(): React.JSX.Element {
       }
       if (tracksRes) {
         setCatalogTracks(tracksRes.items);
+      }
+      if (recRes) {
+        setHomeRecommendations(recRes.items ?? []);
+        setColdStart(recRes.coldStart);
       }
     } catch {
       // Handled silently if session expires
@@ -111,6 +134,7 @@ export function App(): React.JSX.Element {
       setLikedTracks([]);
       setHistory([]);
       setCatalogTracks([]);
+      setHomeRecommendations([]);
       setSearchResults([]);
       setOverlay('none');
       setActiveCollection(null);
@@ -150,6 +174,13 @@ export function App(): React.JSX.Element {
       );
       setCatalogTracks((prev) =>
         prev.map((t) => (t.id === track.id ? { ...t, liked: nextLiked } : t))
+      );
+      setHomeRecommendations((prev) =>
+        prev.map((item) =>
+          item.track.id === track.id
+            ? { ...item, isLiked: nextLiked, track: { ...item.track, liked: nextLiked } }
+            : item
+        )
       );
       setActiveCollection((prev) =>
         prev
@@ -462,16 +493,22 @@ export function App(): React.JSX.Element {
               </ScrollView>
             </View>
 
-            {/* DLA CIEBIE warm amber feature card */}
+            {/* DLA CIEBIE warm amber feature card (AI Recommendations) */}
             <TouchableOpacity
               style={styles.forYouCard}
               onPress={() => {
-                if (catalogTracks.length > 0) {
+                const forYouTracks =
+                  homeRecommendations.length > 0
+                    ? homeRecommendations.map((r) => r.track)
+                    : catalogTracks;
+                if (forYouTracks.length > 0) {
                   setActiveCollection({
                     kind: 'catalog',
-                    title: 'Odkryj w tym tygodniu',
-                    subtitle: `Katalog Sonus · ${catalogTracks.length} utworów`,
-                    tracks: catalogTracks,
+                    title: coldStart ? 'Odkryj na start' : 'Odkryj w tym tygodniu',
+                    subtitle: coldStart
+                      ? `Popularne i odkrycia · ${forYouTracks.length} utworów`
+                      : `Rekomendacje AI (pgvector + odkrycia) · ${forYouTracks.length} utworów`,
+                    tracks: forYouTracks,
                   });
                   setOverlay('detail');
                 } else {
@@ -479,52 +516,88 @@ export function App(): React.JSX.Element {
                 }
               }}
             >
-              <Text style={styles.forYouKicker}>DLA CIEBIE</Text>
+              <Text style={styles.forYouKicker}>
+                DLA CIEBIE {coldStart ? '· NA START' : '· AI'}
+              </Text>
               <Text style={styles.forYouTitle}>Odkryj w tym tygodniu</Text>
               <Text style={styles.forYouDesc}>
-                {catalogTracks.length > 0
-                  ? `${catalogTracks.length} utworów gotowych do odtwarzania z Twojej biblioteki`
+                {homeRecommendations.length > 0
+                  ? coldStart
+                    ? `${homeRecommendations.length} popularnych utworów i odkryć dobranych na start`
+                    : `${homeRecommendations.length} utworów dobranych do Twojego gustu przez AI`
                   : 'Wyszukaj ulubionych artystów na YouTube, SoundCloud i w R2'}
               </Text>
             </TouchableOpacity>
 
-            {/* Polecane dla Ciebie */}
+            {/* Sekcja "Dla Ciebie" z wynikami GET /api/v1/recommendations/home */}
             <View style={styles.sectionBlock}>
-              <Text style={styles.sectionTitle}>Polecane dla Ciebie</Text>
-              {catalogTracks.length === 0 ? (
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>Dla Ciebie</Text>
+                <TouchableOpacity
+                  disabled={refreshingRecs}
+                  onPress={() => void loadHomeRecommendations()}
+                >
+                  <Text style={styles.refreshLink}>
+                    {refreshingRecs ? 'Odświeżanie…' : 'Odśwież'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              {homeRecommendations.length === 0 && catalogTracks.length === 0 ? (
                 <TouchableOpacity
                   style={styles.emptyCard}
                   onPress={() => setTab('search')}
                 >
                   <Text style={styles.emptyCardText}>
-                    Brak utworów w katalogu — dotknij, aby wyszukać muzykę
+                    Brak rekomendacji — dotknij, aby wyszukać i polubić pierwsze utwory
                   </Text>
                 </TouchableOpacity>
               ) : (
-                catalogTracks.slice(0, 6).map((track) => (
-                  <TouchableOpacity
-                    key={track.id}
-                    style={styles.recRow}
-                    onPress={() => void playTrack(track, catalogTracks)}
-                  >
-                    <View style={styles.recThumb}>
-                      {track.coverUrl ? (
-                        <Image source={{ uri: track.coverUrl }} style={styles.fillImg} />
-                      ) : (
-                        <Text style={styles.smallGlyph}>♫</Text>
-                      )}
-                    </View>
-                    <View style={styles.flexOne}>
-                      <Text style={styles.recTitle} numberOfLines={1}>
-                        {track.title}
+                (homeRecommendations.length > 0
+                  ? homeRecommendations.slice(0, 8)
+                  : catalogTracks.slice(0, 6).map((t) => ({
+                      track: t,
+                      isLiked: t.liked,
+                      score: 0,
+                      reason: 'FALLBACK_CATALOG',
+                    }))
+                ).map((item) => {
+                  const list =
+                    homeRecommendations.length > 0
+                      ? homeRecommendations.map((r) => r.track)
+                      : catalogTracks;
+                  return (
+                    <TouchableOpacity
+                      key={item.track.id}
+                      style={styles.recRow}
+                      onPress={() => void playTrack(item.track, list)}
+                    >
+                      <View style={styles.recThumb}>
+                        {item.track.coverUrl ? (
+                          <Image source={{ uri: item.track.coverUrl }} style={styles.fillImg} />
+                        ) : (
+                          <Text style={styles.smallGlyph}>♫</Text>
+                        )}
+                      </View>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.recTitle} numberOfLines={1}>
+                          {item.track.title}
+                        </Text>
+                        <Text style={styles.recSub} numberOfLines={1}>
+                          {item.track.artist} · {formatRecommendationReason(item.reason)}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.likeTap}
+                        onPress={() => void handleToggleLike(item.track)}
+                      >
+                        <Text style={styles.heartSmall}>{item.track.liked ? '♥' : '♡'}</Text>
+                      </TouchableOpacity>
+                      <Text style={styles.durationText}>
+                        {formatDurationMs(item.track.durationMs)}
                       </Text>
-                      <Text style={styles.recSub} numberOfLines={1}>
-                        {track.artist} · {formatProviderLabel(track.sourceProvider)}
-                      </Text>
-                    </View>
-                    <Text style={styles.durationText}>{formatDurationMs(track.durationMs)}</Text>
-                  </TouchableOpacity>
-                ))
+                    </TouchableOpacity>
+                  );
+                })
               )}
             </View>
           </ScrollView>
@@ -952,7 +1025,13 @@ const styles = StyleSheet.create({
   },
   avatarBtnText: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
   sectionBlock: { gap: 12 },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
+  refreshLink: { fontSize: 13, color: colors.accentSoftText, fontWeight: '600' },
   recentRow: { flexDirection: 'row', gap: 14 },
   recentItem: { width: 104, gap: 6 },
   recentSquare: {

@@ -2,7 +2,10 @@ import type {
   ApiErrorPayload,
   AuthResponse,
   AuthTokens,
+  AutoplayRecommendationsResponse,
+  AutoplayRequest,
   CreatePlaylistRequest,
+  HomeRecommendationsResponse,
   LikedTrackItem,
   LikeStatusResponse,
   ListeningHistoryItem,
@@ -252,6 +255,26 @@ export class SonusApiClient {
 
   async recordPlay(payload: RecordPlayRequest): Promise<ListeningHistoryItem> {
     return this.request<ListeningHistoryItem>('/history', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // AI Recommendations & Session Autoplay (v1.1)
+  // ---------------------------------------------------------------------------
+
+  async getHomeRecommendations(limit = 30): Promise<HomeRecommendationsResponse> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    return this.request<HomeRecommendationsResponse>(
+      `/recommendations/home?${params.toString()}`
+    );
+  }
+
+  async getAutoplayRecommendations(
+    payload: AutoplayRequest
+  ): Promise<AutoplayRecommendationsResponse> {
+    return this.request<AutoplayRecommendationsResponse>('/recommendations/autoplay', {
       method: 'POST',
       body: JSON.stringify(payload),
     });

@@ -1067,6 +1067,49 @@ button:disabled {
   color: var(--accent-soft-text);
 }
 
+.badge-ai {
+  background: var(--accent-surface);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-soft-text);
+}
+
+.autoplay-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-pill);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: transparent;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.autoplay-pill:hover {
+  color: var(--text-primary);
+  border-color: var(--text-dim);
+}
+
+.autoplay-pill.active {
+  background: var(--accent-surface);
+  border-color: var(--accent-border);
+  color: var(--accent-soft-text);
+}
+
+.queue-autoplay-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
 .icon-btn {
   width: 32px;
   height: 32px;

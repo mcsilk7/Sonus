@@ -12,6 +12,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -37,6 +38,8 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
   const isMuted = usePlayerStore((s) => s.isMuted);
   const repeatMode = usePlayerStore((s) => s.repeatMode);
   const shuffle = usePlayerStore((s) => s.shuffle);
+  const autoplayEnabled = usePlayerStore((s) => s.autoplayEnabled);
+  const isFetchingAutoplay = usePlayerStore((s) => s.isFetchingAutoplay);
   const queueLength = usePlayerStore((s) => s.queue.length);
   const error = usePlayerStore((s) => s.error);
 
@@ -50,6 +53,7 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
   const toggleMute = usePlayerStore((s) => s.toggleMute);
   const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
+  const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -276,8 +280,22 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
         </div>
       </div>
 
-      {/* Right: Queue + Mode + Volume */}
+      {/* Right: Autoplay + Mode + Queue + Volume */}
       <div className="player-right">
+        <button
+          type="button"
+          className={`autoplay-pill ${autoplayEnabled ? 'active' : ''}`}
+          title={
+            autoplayEnabled
+              ? 'Autoplay AI włączony — automatycznie dobiera kolejne utwory na końcu kolejki'
+              : 'Autoplay AI wyłączony — kliknij, aby włączyć'
+          }
+          onClick={toggleAutoplay}
+        >
+          <Sparkles size={13} />
+          <span>{isFetchingAutoplay ? 'AI…' : 'Autoplay'}</span>
+        </button>
+
         {playback && (
           <span
             className={`badge ${playback.mode === 'PRESIGNED_URL' ? 'badge-cached' : 'badge-soundcloud'}`}
