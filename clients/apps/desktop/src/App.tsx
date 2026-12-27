@@ -11,6 +11,7 @@ import { PlaylistView } from './components/PlaylistView';
 import { QueueDrawer } from './components/QueueDrawer';
 import { SearchView } from './components/SearchView';
 import { Sidebar, type ActiveView } from './components/Sidebar';
+import { useSonusConnectReceiver } from './hooks/useSonusConnectReceiver';
 import { apiClient, useAuthStore, usePlayerStore } from './lib/sonus';
 
 export function App() {
@@ -38,6 +39,12 @@ export function App() {
       setToast((current) => (current === message ? null : current));
     }, 3000);
   }, []);
+
+  const connectReceiver = useSonusConnectReceiver(
+    isAuthenticated,
+    user?.id ?? null,
+    showToast
+  );
 
   useEffect(() => {
     void bootstrap();
@@ -257,6 +264,23 @@ export function App() {
         queueOpen={queueOpen}
         onToggleQueue={() => setQueueOpen((prev) => !prev)}
         onToggleLike={handleToggleLike}
+        connectAvailable={connectReceiver.isAvailable}
+        connectStatus={connectReceiver.status}
+        activeCastDevice={connectReceiver.activeCastDevice}
+        isPlayingOnPhone={connectReceiver.isPlayingOnPhone}
+        phonePlaybackState={connectReceiver.phonePlaybackState}
+        onSetDiscoverable={connectReceiver.setDiscoverable}
+        onDisconnectController={connectReceiver.disconnectController}
+        onRefreshDevices={connectReceiver.refreshDevices}
+        onCastToDevice={connectReceiver.castToDevice}
+        onCastPause={connectReceiver.castPause}
+        onCastResume={connectReceiver.castResume}
+        onCastSeek={connectReceiver.castSeek}
+        onCastSetVolume={connectReceiver.castSetVolume}
+        onStopCasting={connectReceiver.stopCasting}
+        onHandoffToPhone={connectReceiver.handoffToPhone}
+        onReclaimFromPhone={connectReceiver.reclaimFromPhone}
+        onSendPhoneCommand={connectReceiver.sendPhoneCommand}
       />
     </div>
   );

@@ -64,8 +64,8 @@ export interface SonusApiClientOptions {
  * Handles Bearer JWT injection and single-flight refresh token rotation on HTTP 401.
  */
 export class SonusApiClient {
-  private readonly baseUrl: string;
-  private readonly originUrl: string;
+  private baseUrl: string;
+  private originUrl: string;
   private readonly storage: TokenStorage;
   private readonly onSessionExpired?: () => void;
   private refreshPromise: Promise<AuthTokens | null> | null = null;
@@ -75,6 +75,19 @@ export class SonusApiClient {
     this.originUrl = this.extractOrigin(this.baseUrl);
     this.storage = options.storage ?? new MemoryTokenStorage();
     this.onSessionExpired = options.onSessionExpired;
+  }
+
+  getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  setBaseUrl(nextBaseUrl: string): void {
+    const normalized = nextBaseUrl.trim().replace(/\/+$/, '');
+    if (!normalized) {
+      return;
+    }
+    this.baseUrl = normalized;
+    this.originUrl = this.extractOrigin(normalized);
   }
 
   resolveAudioSourceUrl(playback: PlaybackResponse): string {

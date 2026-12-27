@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { formatDurationMs, type Track } from '@sonus/shared';
+import { playQueueSmart, useMobileConnectStore } from '../connect/connectManager';
 import { useMobilePlayerStore } from '../lib/sonus';
 import { colors } from '../theme';
 
@@ -34,10 +35,13 @@ export function DetailScreen({
   onToggleLike,
   onDeletePlaylist,
 }: DetailScreenProps): React.JSX.Element {
-  const currentTrack = useMobilePlayerStore((s) => s.currentTrack);
-  const playQueue = useMobilePlayerStore((s) => s.playQueue);
+  const localCurrentTrack = useMobilePlayerStore((s) => s.currentTrack);
   const shuffle = useMobilePlayerStore((s) => s.shuffle);
   const toggleShuffle = useMobilePlayerStore((s) => s.toggleShuffle);
+  const connectMode = useMobileConnectStore((s) => s.mode);
+  const remoteTrack = useMobileConnectStore((s) => s.remoteState?.currentTrack ?? null);
+
+  const currentTrack = connectMode === 'remote' ? remoteTrack : localCurrentTrack;
 
   const cover =
     collection.coverUrl ?? collection.tracks.find((t) => t.coverUrl)?.coverUrl ?? null;
@@ -97,7 +101,7 @@ export function DetailScreen({
                   }
                   if (collection.tracks.length > 0) {
                     const rand = Math.floor(Math.random() * collection.tracks.length);
-                    void playQueue(collection.tracks, rand);
+                    void playQueueSmart(collection.tracks, rand);
                   }
                 }}
               >
@@ -108,7 +112,7 @@ export function DetailScreen({
               <TouchableOpacity
                 style={styles.playCircle}
                 disabled={collection.tracks.length === 0}
-                onPress={() => void playQueue(collection.tracks, 0)}
+                onPress={() => void playQueueSmart(collection.tracks, 0)}
               >
                 <Text style={styles.playIcon}>▶</Text>
               </TouchableOpacity>
@@ -125,7 +129,7 @@ export function DetailScreen({
           return (
             <TouchableOpacity
               style={styles.trackRow}
-              onPress={() => void playQueue(collection.tracks, index)}
+              onPress={() => void playQueueSmart(collection.tracks, index)}
             >
               <Text style={[styles.trackNum, isCurrent && { color: colors.accent }]}>
                 {index + 1}

@@ -10,7 +10,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useMobileAuthStore } from '../lib/sonus';
+import {
+  mobileApiClient,
+  updateMobileApiBaseUrl,
+  useMobileAuthStore,
+} from '../lib/sonus';
 import { colors } from '../theme';
 
 export function AuthScreen(): React.JSX.Element {
@@ -19,6 +23,9 @@ export function AuthScreen(): React.JSX.Element {
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [editingServer, setEditingServer] = useState(false);
+  const [serverInput, setServerInput] = useState(() => mobileApiClient.getBaseUrl());
+  const [activeServer, setActiveServer] = useState(() => mobileApiClient.getBaseUrl());
 
   const login = useMobileAuthStore((s) => s.login);
   const register = useMobileAuthStore((s) => s.register);
@@ -147,6 +154,47 @@ export function AuthScreen(): React.JSX.Element {
             </TouchableOpacity>
           </View>
 
+          <View style={styles.serverWrap}>
+            {editingServer ? (
+              <View style={styles.serverEditRow}>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  placeholder="http://192.168.1.100:8080/api/v1"
+                  placeholderTextColor={colors.textSubtle}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={serverInput}
+                  onChangeText={setServerInput}
+                />
+                <TouchableOpacity
+                  style={styles.serverSaveBtn}
+                  onPress={() => {
+                    void updateMobileApiBaseUrl(serverInput).then((saved) => {
+                      setActiveServer(saved);
+                      setServerInput(saved);
+                      setEditingServer(false);
+                      clearError();
+                    });
+                  }}
+                >
+                  <Text style={styles.serverSaveText}>Zapisz</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.serverBadge}
+                onPress={() => {
+                  setServerInput(mobileApiClient.getBaseUrl());
+                  setEditingServer(true);
+                }}
+              >
+                <Text style={styles.serverText} numberOfLines={1}>
+                  API: {activeServer} · Zmień
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
           <View style={styles.spacer} />
 
           <View style={styles.footer}>
@@ -245,6 +293,25 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
+  serverWrap: { marginTop: 18 },
+  serverBadge: {
+    alignSelf: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.bgSurface,
+  },
+  serverText: { fontSize: 11, color: colors.textDim },
+  serverEditRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  serverSaveBtn: {
+    backgroundColor: colors.bgControl,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  serverSaveText: { fontSize: 13, fontWeight: '600', color: colors.textPrimary },
   spacer: { flex: 1, minHeight: 28 },
   footer: {
     flexDirection: 'row',

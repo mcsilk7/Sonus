@@ -2,19 +2,30 @@ import TrackPlayer, {
   AppKilledPlaybackBehavior,
   Capability,
   Event,
+  State,
   type Track as RNTrack,
 } from 'react-native-track-player';
 import type { Track } from '@sonus/shared';
 import { mobilePlayerStore } from '../lib/sonus';
 
 let playerInitialized = false;
+let loadGeneration = 0;
+let activeLoadCount = 0;
+
+export function isNativeTrackLoading(): boolean {
+  return activeLoadCount > 0;
+}
 
 export async function ensureTrackPlayerSetup(): Promise<void> {
   if (playerInitialized) {
     return;
   }
 
-  await TrackPlayer.setupPlayer();
+  try {
+    await TrackPlayer.setupPlayer();
+  } catch {
+    // Already initialized (e.g. after Metro fast refresh)
+  }
   await TrackPlayer.updateOptions({
     android: {
       appKilledPlaybackBehavior: AppKilledPlaybackBehavior.ContinuePlayback,
@@ -35,22 +46,94 @@ export async function ensureTrackPlayerSetup(): Promise<void> {
   playerInitialized = true;
 }
 
-export async function loadAndPlayNativeTrack(track: Track, audioUrl: string): Promise<void> {
-  await ensureTrackPlayerSetup();
-  await TrackPlayer.reset();
+async function waitForSeekableState(myGen: number, timeoutMs = 2500): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (myGen !== loadGeneration) {
+      return;
+    }
+    try {
+      const [{ state }, progress] = await Promise.all([
+        TrackPlayer.getPlaybackState(),
+        TrackPlayer.getProgress(),
+      ]);
+      if (
+        state === State.Playing ||
+        state === State.Ready ||
+        (state === State.Buffering && progress.duration > 0)
+      ) {
+        return;
+      }
+    } catch {
+      // Keep waiting briefly until ExoPlayer finishes preparing
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  }
+}
 
-  const rnTrack: RNTrack = {
-    id: track.id,
-    url: audioUrl,
-    title: track.title,
-    artist: track.artist,
-    album: track.album ?? undefined,
-    artwork: track.coverUrl ?? undefined,
-    duration: track.durationMs > 0 ? track.durationMs / 1000 : undefined,
-  };
+export async function loadAndPlayNativeTrack(
+  track: Track,
+  audioUrl: string,
+  initialPositionMs = 0,
+  autoPlay = true
+): Promise<void> {
+  const myGen = ++loadGeneration;
+  activeLoadCount += 1;
 
-  await TrackPlayer.add(rnTrack);
-  await TrackPlayer.play();
+  try {
+    await ensureTrackPlayerSetup();
+    if (myGen !== loadGeneration) {
+      return;
+    }
+
+    await TrackPlayer.reset();
+    if (myGen !== loadGeneration) {
+      return;
+    }
+
+    const rnTrack: RNTrack = {
+      id: track.id,
+      url: audioUrl,
+      title: track.title,
+      artist: track.artist,
+      album: track.album ?? undefined,
+      artwork: track.coverUrl ?? undefined,
+      duration: track.durationMs > 0 ? track.durationMs / 1000 : undefined,
+    };
+
+    await TrackPlayer.add(rnTrack);
+    if (myGen !== loadGeneration) {
+      return;
+    }
+
+    // Start ExoPlayer FIRST so the HTTP media source prepares properly before seeking
+    if (autoPlay) {
+      await TrackPlayer.play();
+    }
+
+    if (initialPositionMs > 500) {
+      await waitForSeekableState(myGen, 2500);
+      if (myGen !== loadGeneration) {
+        return;
+      }
+      try {
+        await TrackPlayer.seekTo(initialPositionMs / 1000);
+      } catch {
+        // Non-fatal if stream does not support immediate seek
+      }
+      if (autoPlay && myGen === loadGeneration) {
+        await TrackPlayer.play();
+      }
+    }
+  } catch (err) {
+    if (myGen === loadGeneration) {
+      const msg =
+        err instanceof Error ? err.message : 'Nie udało się uruchomić odtwarzania na telefonie';
+      mobilePlayerStore.setState({ isPlaying: false, error: msg });
+    }
+  } finally {
+    activeLoadCount = Math.max(0, activeLoadCount - 1);
+  }
 }
 
 export async function playbackService(): Promise<void> {
@@ -79,5 +162,13 @@ export async function playbackService(): Promise<void> {
 
   TrackPlayer.addEventListener(Event.PlaybackQueueEnded, async () => {
     await mobilePlayerStore.getState().handleTrackEnded();
+  });
+
+  TrackPlayer.addEventListener(Event.PlaybackError, (event) => {
+    const detail = event?.message || event?.code || 'Błąd odtwarzania strumienia audio';
+    mobilePlayerStore.setState({
+      isPlaying: false,
+      error: `Błąd audio: ${detail}`,
+    });
   });
 }

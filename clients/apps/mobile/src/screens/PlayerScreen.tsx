@@ -11,24 +11,34 @@ import {
 } from 'react-native';
 import TrackPlayer, { useProgress } from 'react-native-track-player';
 import { formatDurationMs, formatProviderLabel, type Track } from '@sonus/shared';
+import {
+  handoffBackToPhone,
+  mobileConnectClient,
+  useMobileConnectStore,
+} from '../connect/connectManager';
 import { useMobilePlayerStore } from '../lib/sonus';
 import { colors } from '../theme';
 
 interface PlayerScreenProps {
   onClose: () => void;
+  onOpenDevices: () => void;
   onToggleLike: (track: Track) => Promise<void>;
 }
 
-export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): React.JSX.Element {
-  const currentTrack = useMobilePlayerStore((s) => s.currentTrack);
+export function PlayerScreen({
+  onClose,
+  onOpenDevices,
+  onToggleLike,
+}: PlayerScreenProps): React.JSX.Element {
+  const localCurrentTrack = useMobilePlayerStore((s) => s.currentTrack);
   const playback = useMobilePlayerStore((s) => s.playback);
-  const queue = useMobilePlayerStore((s) => s.queue);
-  const currentIndex = useMobilePlayerStore((s) => s.currentIndex);
-  const isPlaying = useMobilePlayerStore((s) => s.isPlaying);
+  const localQueue = useMobilePlayerStore((s) => s.queue);
+  const localCurrentIndex = useMobilePlayerStore((s) => s.currentIndex);
+  const localIsPlaying = useMobilePlayerStore((s) => s.isPlaying);
   const isLoadingTrack = useMobilePlayerStore((s) => s.isLoadingTrack);
-  const shuffle = useMobilePlayerStore((s) => s.shuffle);
-  const repeatMode = useMobilePlayerStore((s) => s.repeatMode);
-  const autoplayEnabled = useMobilePlayerStore((s) => s.autoplayEnabled);
+  const localShuffle = useMobilePlayerStore((s) => s.shuffle);
+  const localRepeatMode = useMobilePlayerStore((s) => s.repeatMode);
+  const localAutoplayEnabled = useMobilePlayerStore((s) => s.autoplayEnabled);
   const isFetchingAutoplay = useMobilePlayerStore((s) => s.isFetchingAutoplay);
   const error = useMobilePlayerStore((s) => s.error);
 
@@ -40,46 +50,162 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
   const cycleRepeatMode = useMobilePlayerStore((s) => s.cycleRepeatMode);
   const toggleAutoplay = useMobilePlayerStore((s) => s.toggleAutoplay);
 
+  const connectMode = useMobileConnectStore((s) => s.mode);
+  const receiverName = useMobileConnectStore((s) => s.receiverName);
+  const remoteState = useMobileConnectStore((s) => s.remoteState);
+
+  const isRemote = connectMode === 'remote';
+
   const [showQueue, setShowQueue] = useState(false);
   const [barWidth, setBarWidth] = useState(1);
+  const [volBarWidth, setVolBarWidth] = useState(1);
 
   const progress = useProgress(500);
-  const positionMs = progress.position * 1000;
-  const durationMs =
-    progress.duration > 0 ? progress.duration * 1000 : (currentTrack?.durationMs ?? 0);
+
+  // Unified view values: remote desktop state in pilot mode, local TrackPlayer otherwise
+  const currentTrack = isRemote ? (remoteState?.currentTrack ?? null) : localCurrentTrack;
+  const queue = isRemote ? (remoteState?.queue ?? []) : localQueue;
+  const currentIndex = isRemote ? (remoteState?.currentIndex ?? -1) : localCurrentIndex;
+  const isPlaying = isRemote ? Boolean(remoteState?.isPlaying) : localIsPlaying;
+  const shuffle = isRemote ? Boolean(remoteState?.shuffle) : localShuffle;
+  const repeatMode = isRemote ? (remoteState?.repeatMode ?? 'OFF') : localRepeatMode;
+  const autoplayEnabled = isRemote
+    ? (remoteState?.autoplayEnabled ?? true)
+    : localAutoplayEnabled;
+  const remoteVolume = remoteState?.volume ?? 0.85;
+
+  const positionMs = isRemote ? (remoteState?.positionMs ?? 0) : progress.position * 1000;
+  const durationMs = isRemote
+    ? (remoteState?.durationMs || currentTrack?.durationMs || 0)
+    : progress.duration > 0
+      ? progress.duration * 1000
+      : (currentTrack?.durationMs ?? 0);
   const ratio = durationMs > 0 ? Math.min(1, Math.max(0, positionMs / durationMs)) : 0;
 
   const handleBarLayout = (e: LayoutChangeEvent) => {
     setBarWidth(Math.max(1, e.nativeEvent.layout.width));
   };
 
+  const handleVolBarLayout = (e: LayoutChangeEvent) => {
+    setVolBarWidth(Math.max(1, e.nativeEvent.layout.width));
+  };
+
   const handleSeekPress = (locationX: number) => {
     if (!currentTrack || durationMs <= 0) {
       return;
     }
-    const targetSec = Math.max(0, Math.min(1, locationX / barWidth)) * (durationMs / 1000);
-    void TrackPlayer.seekTo(targetSec);
+    const clampedRatio = Math.max(0, Math.min(1, locationX / barWidth));
+    const targetMs = Math.round(clampedRatio * durationMs);
+    if (isRemote) {
+      mobileConnectClient.seek(targetMs);
+    } else {
+      void TrackPlayer.seekTo(targetMs / 1000);
+    }
   };
+
+  const handleVolumePress = (locationX: number) => {
+    const nextVol = Math.max(0, Math.min(1, locationX / volBarWidth));
+    mobileConnectClient.setVolume(Math.round(nextVol * 100) / 100);
+  };
+
+  const handlePlayPausePress = () => {
+    if (isRemote) {
+      if (isPlaying) {
+        mobileConnectClient.pause();
+      } else {
+        mobileConnectClient.resume();
+      }
+      return;
+    }
+    togglePlayPause();
+  };
+
+  const handlePrevPress = () => {
+    if (isRemote) {
+      mobileConnectClient.prev();
+      return;
+    }
+    void previousTrack();
+  };
+
+  const handleNextPress = () => {
+    if (isRemote) {
+      mobileConnectClient.next();
+      return;
+    }
+    void nextTrack(true);
+  };
+
+  const handleSelectQueueItem = (item: Track, index: number) => {
+    if (isRemote) {
+      mobileConnectClient.playTrack(item.id, 0, item);
+      return;
+    }
+    void playIndex(index, true);
+  };
+
+  const activeCastDevice = isRemote ? (remoteState?.activeCastDevice ?? null) : null;
+
+  const remoteBanner = isRemote ? (
+    <View style={styles.remoteBanner}>
+      <View style={styles.remoteBannerTop}>
+        <View style={styles.remoteDot} />
+        <Text style={styles.remoteBannerTitle} numberOfLines={1}>
+          {activeCastDevice
+            ? `Odtwarzanie na TV: ${activeCastDevice.name}`
+            : `Odtwarzanie na: ${receiverName || 'Komputer'}`}
+        </Text>
+      </View>
+      <TouchableOpacity
+        style={styles.handoffBackBtn}
+        onPress={() => void handoffBackToPhone()}
+      >
+        <Text style={styles.handoffBackText}>Przełącz z powrotem na ten telefon</Text>
+      </TouchableOpacity>
+    </View>
+  ) : null;
 
   if (!currentTrack) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.topBar}>
-          <TouchableOpacity style={styles.iconBtn} onPress={onClose}>
-            <Text style={styles.topIcon}>⌄</Text>
-          </TouchableOpacity>
-          <View style={styles.topCenter}>
-            <Text style={styles.topKicker}>ODTWARZACZ</Text>
-            <Text style={styles.topSource}>Sonus</Text>
+        <View style={styles.container}>
+          <View style={styles.topBar}>
+            <TouchableOpacity style={styles.iconBtn} onPress={onClose}>
+              <Text style={styles.topIcon}>⌄</Text>
+            </TouchableOpacity>
+            <View style={styles.topCenter}>
+              <Text style={styles.topKicker}>
+                {isRemote ? 'TRYB PILOTA' : 'ODTWARZACZ'}
+              </Text>
+              <Text style={styles.topSource}>
+                {isRemote ? (receiverName || 'Sonus Desktop') : 'Sonus'}
+              </Text>
+            </View>
+            <TouchableOpacity style={styles.iconBtn} onPress={onOpenDevices}>
+              <Text style={[styles.topIcon, isRemote && { color: colors.accent }]}>📡</Text>
+            </TouchableOpacity>
           </View>
-          <View style={styles.iconBtn} />
-        </View>
-        <View style={styles.emptyWrap}>
-          <View style={styles.artworkEmpty}>
-            <Text style={styles.artworkGlyph}>♫</Text>
+
+          {remoteBanner}
+
+          <View style={styles.emptyWrap}>
+            <View style={styles.artworkEmpty}>
+              <Text style={styles.artworkGlyph}>♫</Text>
+            </View>
+            <Text style={styles.emptyTitle}>Nic nie jest odtwarzane</Text>
+            <Text style={styles.emptySub}>
+              {isRemote
+                ? `Wybierz dowolny utwór w aplikacji — odtworzy się na ${receiverName || 'komputerze'}.`
+                : 'Wybierz utwór z zakładki Start, Szukaj lub Biblioteka.'}
+            </Text>
+            <TouchableOpacity style={styles.pillAccent} onPress={onOpenDevices}>
+              <Text style={styles.pillAccentText}>
+                {isRemote
+                  ? `Połączono z: ${receiverName || 'Komputer'}`
+                  : 'Urządzenia w pobliżu (Sonus Connect)'}
+              </Text>
+            </TouchableOpacity>
           </View>
-          <Text style={styles.emptyTitle}>Nic nie jest odtwarzane</Text>
-          <Text style={styles.emptySub}>Wybierz utwór z zakładki Start, Szukaj lub Biblioteka.</Text>
         </View>
       </SafeAreaView>
     );
@@ -88,15 +214,19 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.container}>
-        {/* Top bar matching board 02 */}
+        {/* Top bar */}
         <View style={styles.topBar}>
           <TouchableOpacity style={styles.iconBtn} onPress={onClose}>
             <Text style={styles.topIcon}>⌄</Text>
           </TouchableOpacity>
           <View style={styles.topCenter}>
-            <Text style={styles.topKicker}>GRA Z KOLEJKI</Text>
+            <Text style={styles.topKicker}>
+              {isRemote ? 'TRYB PILOTA · SONUS CONNECT' : 'GRA Z KOLEJKI'}
+            </Text>
             <Text style={styles.topSource} numberOfLines={1}>
-              {currentTrack.album || formatProviderLabel(currentTrack.sourceProvider)}
+              {isRemote
+                ? receiverName || 'Sonus Desktop'
+                : currentTrack.album || formatProviderLabel(currentTrack.sourceProvider)}
             </Text>
           </View>
           <TouchableOpacity
@@ -107,32 +237,37 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
           </TouchableOpacity>
         </View>
 
+        {remoteBanner}
+
         {showQueue ? (
           <View style={styles.queueWrap}>
             <View style={styles.queueHeaderRow}>
               <Text style={styles.queueHeading}>KOLEJKA ({queue.length})</Text>
-              <TouchableOpacity
-                style={autoplayEnabled ? styles.pillAccent : styles.pill}
-                onPress={toggleAutoplay}
-              >
-                <Text style={autoplayEnabled ? styles.pillAccentText : styles.pillText}>
-                  {isFetchingAutoplay
-                    ? '✦ Dobieram…'
-                    : autoplayEnabled
-                      ? '✦ Autoplay: Wł.'
-                      : '✦ Autoplay: Wył.'}
-                </Text>
-              </TouchableOpacity>
+              {!isRemote ? (
+                <TouchableOpacity
+                  style={autoplayEnabled ? styles.pillAccent : styles.pill}
+                  onPress={toggleAutoplay}
+                >
+                  <Text style={autoplayEnabled ? styles.pillAccentText : styles.pillText}>
+                    {isFetchingAutoplay
+                      ? '✦ Dobieram…'
+                      : autoplayEnabled
+                        ? '✦ Autoplay: Wł.'
+                        : '✦ Autoplay: Wył.'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
             <FlatList
               data={queue}
               keyExtractor={(item, idx) => `${item.id}-${idx}`}
               renderItem={({ item, index }) => {
-                const isCurrent = index === currentIndex;
+                const isCurrent =
+                  index === currentIndex || item.id === currentTrack.id;
                 return (
                   <TouchableOpacity
                     style={[styles.queueRow, isCurrent && styles.queueRowActive]}
-                    onPress={() => void playIndex(index, true)}
+                    onPress={() => handleSelectQueueItem(item, index)}
                   >
                     <View style={styles.queueThumb}>
                       {item.coverUrl ? (
@@ -160,9 +295,9 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
           </View>
         ) : (
           <>
-            {/* Centered 288x288 rounded artwork */}
+            {/* Centered artwork */}
             <View style={styles.artworkWrap}>
-              <View style={styles.artworkCard}>
+              <View style={[styles.artworkCard, isRemote && styles.artworkCardCompact]}>
                 {currentTrack.coverUrl ? (
                   <Image source={{ uri: currentTrack.coverUrl }} style={styles.artworkImg} />
                 ) : (
@@ -189,9 +324,9 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
               </TouchableOpacity>
             </View>
 
-            {error ? <Text style={styles.errorText}>{error}</Text> : null}
+            {error && !isRemote ? <Text style={styles.errorText}>{error}</Text> : null}
 
-            {/* Seek bar matching board 02 (#2A2933 track, #FF6A3D fill) */}
+            {/* Seek bar (sends SEEK WS command in remote mode) */}
             <View style={styles.progressSection}>
               <TouchableOpacity
                 activeOpacity={0.9}
@@ -209,74 +344,147 @@ export function PlayerScreen({ onClose, onToggleLike }: PlayerScreenProps): Reac
               </View>
             </View>
 
-            {/* Playback controls: Shuffle, Prev, 64x64 #F2F0EA Play/Pause, Next, Repeat */}
+            {/* Playback controls */}
             <View style={styles.controlsRow}>
-              <TouchableOpacity style={styles.ctrlBtn} onPress={toggleShuffle}>
-                <Text style={[styles.subCtrl, shuffle && { color: colors.accent }]}>⇄</Text>
+              <TouchableOpacity
+                style={styles.ctrlBtn}
+                disabled={isRemote}
+                onPress={toggleShuffle}
+              >
+                <Text
+                  style={[
+                    styles.subCtrl,
+                    shuffle && { color: colors.accent },
+                    isRemote && { opacity: 0.4 },
+                  ]}
+                >
+                  ⇄
+                </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.ctrlBtn} onPress={() => void previousTrack()}>
+              <TouchableOpacity style={styles.ctrlBtn} onPress={handlePrevPress}>
                 <Text style={styles.skipCtrl}>⏮</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={styles.playCircle}
-                disabled={isLoadingTrack}
-                onPress={togglePlayPause}
+                disabled={!isRemote && isLoadingTrack}
+                onPress={handlePlayPausePress}
               >
                 <Text style={styles.playCircleIcon}>
-                  {isLoadingTrack ? '…' : isPlaying ? '❚❚' : '▶'}
+                  {!isRemote && isLoadingTrack ? '…' : isPlaying ? '❚❚' : '▶'}
                 </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.ctrlBtn} onPress={() => void nextTrack(true)}>
+              <TouchableOpacity style={styles.ctrlBtn} onPress={handleNextPress}>
                 <Text style={styles.skipCtrl}>⏭</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.ctrlBtn} onPress={cycleRepeatMode}>
-                <Text style={[styles.subCtrl, repeatMode !== 'OFF' && { color: colors.accent }]}>
+              <TouchableOpacity
+                style={styles.ctrlBtn}
+                disabled={isRemote}
+                onPress={cycleRepeatMode}
+              >
+                <Text
+                  style={[
+                    styles.subCtrl,
+                    repeatMode !== 'OFF' && { color: colors.accent },
+                    isRemote && { opacity: 0.4 },
+                  ]}
+                >
                   {repeatMode === 'ONE' ? '↻1' : '↻'}
                 </Text>
               </TouchableOpacity>
             </View>
 
-            {/* Bottom pills (matching board 02 pill styling + Autoplay toggle) */}
+            {/* Remote Volume slider (shown in pilot mode) */}
+            {isRemote ? (
+              <View style={styles.volumeRow}>
+                <TouchableOpacity
+                  style={styles.volStepBtn}
+                  onPress={() =>
+                    mobileConnectClient.setVolume(Math.max(0, remoteVolume - 0.1))
+                  }
+                >
+                  <Text style={styles.volIcon}>🔈</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.9}
+                  style={styles.volTouch}
+                  onLayout={handleVolBarLayout}
+                  onPress={(e) => handleVolumePress(e.nativeEvent.locationX)}
+                >
+                  <View style={styles.progressTrack}>
+                    <View
+                      style={[
+                        styles.volumeFill,
+                        { width: `${Math.round(remoteVolume * 100)}%` },
+                      ]}
+                    />
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.volStepBtn}
+                  onPress={() =>
+                    mobileConnectClient.setVolume(Math.min(1, remoteVolume + 0.1))
+                  }
+                >
+                  <Text style={styles.volIcon}>🔊</Text>
+                </TouchableOpacity>
+                <Text style={styles.volPct}>{Math.round(remoteVolume * 100)}%</Text>
+              </View>
+            ) : null}
+
+            {/* Bottom pills: Devices picker + Autoplay + Queue */}
             <View style={styles.pillsRow}>
               <TouchableOpacity
-                style={autoplayEnabled ? styles.pillAccent : styles.pill}
-                onPress={toggleAutoplay}
+                style={isRemote ? styles.pillAccent : styles.pill}
+                onPress={onOpenDevices}
               >
-                <Text style={autoplayEnabled ? styles.pillAccentText : styles.pillText}>
-                  {isFetchingAutoplay
-                    ? '✦ Autoplay: AI…'
-                    : autoplayEnabled
-                      ? '✦ Autoplay: Wł.'
-                      : '✦ Autoplay: Wył.'}
+                <Text style={isRemote ? styles.pillAccentText : styles.pillText}>
+                  {isRemote
+                    ? `Odtwarzane na: ${receiverName || 'Komputer'}`
+                    : 'Odtwarzane na: Ten telefon'}
                 </Text>
               </TouchableOpacity>
+
+              {!isRemote ? (
+                <TouchableOpacity
+                  style={autoplayEnabled ? styles.pillAccent : styles.pill}
+                  onPress={toggleAutoplay}
+                >
+                  <Text style={autoplayEnabled ? styles.pillAccentText : styles.pillText}>
+                    {isFetchingAutoplay
+                      ? '✦ Autoplay: AI…'
+                      : autoplayEnabled
+                        ? '✦ Autoplay: Wł.'
+                        : '✦ Autoplay: Wył.'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+
               <TouchableOpacity
                 style={styles.pill}
                 onPress={() => setShowQueue(true)}
               >
                 <Text style={styles.pillText}>Kolejka ({queue.length})</Text>
               </TouchableOpacity>
-              <View style={styles.pill}>
-                <Text style={styles.pillText}>
-                  {playback?.mode === 'PRESIGNED_URL'
-                    ? 'R2 Direct'
-                    : playback?.mode === 'PROXY_STREAM'
-                      ? 'Live Stream'
-                      : formatProviderLabel(currentTrack.sourceProvider)}
-                </Text>
-              </View>
             </View>
 
-            {/* Track info footer box */}
+            {/* Track info footer */}
             <View style={styles.infoBox}>
               <Text style={styles.infoText} numberOfLines={2}>
-                {formatProviderLabel(currentTrack.sourceProvider)}
-                {currentTrack.album ? ` · ${currentTrack.album}` : ''}
-                {currentTrack.cached ? ' · Zapisano w cache R2' : ' · Strumień online'}
+                {isRemote
+                  ? `Sterowanie zdalne po Wi-Fi · ${formatProviderLabel(currentTrack.sourceProvider)}`
+                  : `${formatProviderLabel(currentTrack.sourceProvider)}${
+                      currentTrack.album ? ` · ${currentTrack.album}` : ''
+                    }${
+                      playback?.mode === 'PRESIGNED_URL'
+                        ? ' · R2 Direct'
+                        : playback?.mode === 'PROXY_STREAM'
+                          ? ' · Live Stream'
+                          : ''
+                    }`}
               </Text>
             </View>
           </>
@@ -291,8 +499,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingHorizontal: 24,
-    paddingTop: 14,
-    paddingBottom: 20,
+    paddingTop: 12,
+    paddingBottom: 18,
     backgroundColor: colors.bgBase,
   },
   topBar: {
@@ -326,20 +534,64 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 2,
   },
+  remoteBanner: {
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: colors.accentSurface,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    gap: 8,
+  },
+  remoteBannerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  remoteDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.accent,
+  },
+  remoteBannerTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  handoffBackBtn: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    backgroundColor: 'rgba(20, 19, 26, 0.5)',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  handoffBackText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.accentSoftText,
+  },
   artworkWrap: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 16,
+    paddingVertical: 12,
   },
   artworkCard: {
-    width: 280,
-    height: 280,
+    width: 268,
+    height: 268,
     borderRadius: 20,
     backgroundColor: colors.bgElevated,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  artworkCardCompact: {
+    width: 210,
+    height: 210,
   },
   artworkImg: { width: '100%', height: '100%' },
   artworkGlyph: { fontSize: 64, color: colors.textSubtle },
@@ -351,7 +603,7 @@ const styles = StyleSheet.create({
   },
   metaTextWrap: { flex: 1 },
   trackTitle: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '700',
     color: colors.textPrimary,
   },
@@ -369,7 +621,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 6,
   },
-  progressSection: { marginTop: 18 },
+  progressSection: { marginTop: 14 },
   progressTouch: { paddingVertical: 8 },
   progressTrack: {
     height: 4,
@@ -381,6 +633,11 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.accent,
+  },
+  volumeFill: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.textSecondary,
   },
   timeRow: {
     flexDirection: 'row',
@@ -395,7 +652,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 10,
+    marginTop: 8,
   },
   ctrlBtn: {
     padding: 10,
@@ -417,19 +674,34 @@ const styles = StyleSheet.create({
     color: colors.bgBase,
     fontWeight: '700',
   },
+  volumeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+  },
+  volStepBtn: { padding: 4 },
+  volIcon: { fontSize: 15 },
+  volTouch: { flex: 1, paddingVertical: 8 },
+  volPct: {
+    width: 36,
+    fontSize: 11,
+    color: colors.textDim,
+    textAlign: 'right',
+  },
   pillsRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 10,
-    marginTop: 20,
+    gap: 8,
+    marginTop: 16,
     flexWrap: 'wrap',
   },
   pill: {
     borderWidth: 1,
     borderColor: colors.borderPill,
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
   },
   pillText: {
     fontSize: 12,
@@ -440,8 +712,8 @@ const styles = StyleSheet.create({
     borderColor: colors.accentBorder,
     backgroundColor: colors.accentSurface,
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
   },
   pillAccentText: {
     fontSize: 12,
@@ -449,18 +721,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   infoBox: {
-    marginTop: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
+    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     backgroundColor: colors.bgSurface,
     borderRadius: 12,
   },
   infoText: {
-    fontSize: 13,
+    fontSize: 12,
     color: colors.textSecondary,
     textAlign: 'center',
   },
-  queueWrap: { flex: 1, marginTop: 16 },
+  queueWrap: { flex: 1, marginTop: 14 },
   queueHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -505,22 +777,22 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 32,
+    padding: 28,
+    gap: 12,
   },
   artworkEmpty: {
-    width: 180,
-    height: 180,
+    width: 170,
+    height: 170,
     borderRadius: 20,
     backgroundColor: colors.bgElevated,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
+    marginBottom: 8,
   },
   emptyTitle: { fontSize: 18, fontWeight: '700', color: colors.textPrimary },
   emptySub: {
     fontSize: 13,
     color: colors.textDim,
     textAlign: 'center',
-    marginTop: 6,
   },
 });

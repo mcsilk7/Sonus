@@ -23,16 +23,28 @@ import {
   type Track,
 } from '@sonus/shared';
 import {
+  consumePendingLocalResume,
+  handoffBackToPhone,
+  mobileConnectClient,
+  mobileConnectStore,
+  playTrackSmart,
+  startAutoConnect,
+  stopAutoConnect,
+  useMobileConnectStore,
+} from './connect/connectManager';
+import {
   mobileApiClient,
   useMobileAuthStore,
   useMobilePlayerStore,
 } from './lib/sonus';
 import {
   ensureTrackPlayerSetup,
+  isNativeTrackLoading,
   loadAndPlayNativeTrack,
 } from './player/trackPlayerService';
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
+import { DevicesModal } from './screens/DevicesModal';
 import { PlayerScreen } from './screens/PlayerScreen';
 import { ProfileScreen, SettingsScreen } from './screens/ProfileSettingsScreens';
 import { colors, moodTiles } from './theme';
@@ -49,17 +61,26 @@ export function App(): React.JSX.Element {
   const bootstrap = useMobileAuthStore((s) => s.bootstrap);
   const logout = useMobileAuthStore((s) => s.logout);
 
-  const currentTrack = useMobilePlayerStore((s) => s.currentTrack);
+  const localCurrentTrack = useMobilePlayerStore((s) => s.currentTrack);
   const resolvedAudioUrl = useMobilePlayerStore((s) => s.resolvedAudioUrl);
-  const isPlaying = useMobilePlayerStore((s) => s.isPlaying);
-  const playTrack = useMobilePlayerStore((s) => s.playTrack);
+  const localIsPlaying = useMobilePlayerStore((s) => s.isPlaying);
   const togglePlayPause = useMobilePlayerStore((s) => s.togglePlayPause);
   const nextTrack = useMobilePlayerStore((s) => s.nextTrack);
   const syncTrackLiked = useMobilePlayerStore((s) => s.syncTrackLiked);
   const resetPlayer = useMobilePlayerStore((s) => s.reset);
 
+  const connectMode = useMobileConnectStore((s) => s.mode);
+  const receiverName = useMobileConnectStore((s) => s.receiverName);
+  const remoteState = useMobileConnectStore((s) => s.remoteState);
+  const connectNotice = useMobileConnectStore((s) => s.notice);
+
+  const isRemote = connectMode === 'remote';
+  const currentTrack = isRemote ? (remoteState?.currentTrack ?? null) : localCurrentTrack;
+  const isPlaying = isRemote ? Boolean(remoteState?.isPlaying) : localIsPlaying;
+
   const [tab, setTab] = useState<MainTab>('start');
   const [overlay, setOverlay] = useState<OverlayScreen>('none');
+  const [devicesModalVisible, setDevicesModalVisible] = useState(false);
   const [activeCollection, setActiveCollection] = useState<MobileCollection | null>(null);
 
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
@@ -142,24 +163,38 @@ export function App(): React.JSX.Element {
   }, [isAuthenticated, loadUserLibrary]);
 
   useEffect(() => {
-    if (currentTrack && resolvedAudioUrl) {
-      void loadAndPlayNativeTrack(currentTrack, resolvedAudioUrl);
+    if (localCurrentTrack && resolvedAudioUrl) {
+      const { positionMs, autoPlay } = consumePendingLocalResume();
+      void loadAndPlayNativeTrack(localCurrentTrack, resolvedAudioUrl, positionMs, autoPlay);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedAudioUrl]);
 
   useEffect(() => {
-    if (!currentTrack || !resolvedAudioUrl) {
+    if (!localCurrentTrack || !resolvedAudioUrl || isNativeTrackLoading()) {
       return;
     }
-    if (isPlaying) {
-      void TrackPlayer.play();
+    if (localIsPlaying) {
+      void TrackPlayer.play().catch(() => {});
     } else {
-      void TrackPlayer.pause();
+      void TrackPlayer.pause().catch(() => {});
     }
-  }, [isPlaying, currentTrack, resolvedAudioUrl]);
+  }, [localIsPlaying]);
+
+  useEffect(() => {
+    if (isAuthenticated && user) {
+      startAutoConnect(user.id, user.username);
+      return () => {
+        stopAutoConnect();
+      };
+    }
+    stopAutoConnect();
+    return undefined;
+  }, [isAuthenticated, user]);
 
   const handleLogout = useCallback(() => {
+    stopAutoConnect();
+    mobileConnectClient.disconnect();
     resetPlayer();
     void TrackPlayer.reset();
     void logout();
@@ -350,7 +385,14 @@ export function App(): React.JSX.Element {
               setTab('start');
             }
           }}
+          onOpenDevices={() => setDevicesModalVisible(true)}
           onToggleLike={handleToggleLike}
+        />
+        <DevicesModal
+          visible={devicesModalVisible}
+          username={user.username}
+          userId={user.id}
+          onClose={() => setDevicesModalVisible(false)}
         />
       </>
     );
@@ -418,12 +460,20 @@ export function App(): React.JSX.Element {
                 <Text style={styles.greetingSub}>Dzień dobry</Text>
                 <Text style={styles.greetingName}>{user.username}</Text>
               </View>
-              <TouchableOpacity
-                style={styles.avatarBtn}
-                onPress={() => setOverlay('profile')}
-              >
-                <Text style={styles.avatarBtnText}>{userInitial}</Text>
-              </TouchableOpacity>
+              <View style={styles.headerRightBtns}>
+                <TouchableOpacity
+                  style={[styles.avatarBtn, isRemote && styles.avatarBtnRemote]}
+                  onPress={() => setDevicesModalVisible(true)}
+                >
+                  <Text style={styles.avatarBtnText}>📡</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.avatarBtn}
+                  onPress={() => setOverlay('profile')}
+                >
+                  <Text style={styles.avatarBtnText}>{userInitial}</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* Ostatnio odtwarzane: 104x104 cards */}
@@ -455,7 +505,7 @@ export function App(): React.JSX.Element {
                     <TouchableOpacity
                       key={track.id}
                       style={styles.recentItem}
-                      onPress={() => void playTrack(track, recentUniqueTracks)}
+                      onPress={() => void playTrackSmart(track, recentUniqueTracks)}
                     >
                       <View style={styles.recentSquare}>
                         {track.coverUrl ? (
@@ -569,7 +619,7 @@ export function App(): React.JSX.Element {
                     <TouchableOpacity
                       key={item.track.id}
                       style={styles.recRow}
-                      onPress={() => void playTrack(item.track, list)}
+                      onPress={() => void playTrackSmart(item.track, list)}
                     >
                       <View style={styles.recThumb}>
                         {item.track.coverUrl ? (
@@ -681,7 +731,7 @@ export function App(): React.JSX.Element {
                 renderItem={({ item }) => (
                   <TouchableOpacity
                     style={styles.trackRow}
-                    onPress={() => void playTrack(item, searchResults)}
+                    onPress={() => void playTrackSmart(item, searchResults)}
                   >
                     <View style={styles.recThumb}>
                       {item.coverUrl ? (
@@ -903,7 +953,41 @@ export function App(): React.JSX.Element {
         ) : null}
       </View>
 
-      {/* Persistent Mini-Player bar above Bottom Nav */}
+      {/* Connection-lost / Handoff notice toast */}
+      {connectNotice ? (
+        <View style={styles.noticeBanner}>
+          <Text style={styles.noticeText} numberOfLines={2}>
+            {connectNotice}
+          </Text>
+          <TouchableOpacity
+            onPress={() => mobileConnectStore.getState().clearMessages()}
+          >
+            <Text style={styles.noticeDismiss}>OK</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {/* Remote Connect Banner ("Odtwarzanie na: [Nazwa komputera]" / "Odtwarzanie na TV: [Nazwa TV]") */}
+      {isRemote ? (
+        <View style={styles.remoteBar}>
+          <View style={styles.remoteBarLeft}>
+            <View style={styles.remoteDot} />
+            <Text style={styles.remoteBarText} numberOfLines={1}>
+              {remoteState?.activeCastDevice
+                ? `Odtwarzanie na TV: ${remoteState.activeCastDevice.name}`
+                : `Odtwarzanie na: ${receiverName || 'Komputer'}`}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={styles.remoteBarBtn}
+            onPress={() => void handoffBackToPhone()}
+          >
+            <Text style={styles.remoteBarBtnText}>Przełącz na telefon</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {/* Persistent Mini-Player bar above Bottom Nav (works in both Local and Remote mode) */}
       {currentTrack ? (
         <TouchableOpacity
           activeOpacity={0.92}
@@ -927,18 +1011,53 @@ export function App(): React.JSX.Element {
           </View>
           <TouchableOpacity
             style={styles.miniCtrl}
+            onPress={() => setDevicesModalVisible(true)}
+          >
+            <Text style={[styles.miniNextIcon, isRemote && { color: colors.accent }]}>📡</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.miniCtrl}
             onPress={() => void handleToggleLike(currentTrack)}
           >
             <Text style={styles.heartSmall}>{currentTrack.liked ? '♥' : '♡'}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.miniPlayBtn} onPress={togglePlayPause}>
+          <TouchableOpacity
+            style={styles.miniPlayBtn}
+            onPress={() => {
+              if (isRemote) {
+                if (isPlaying) {
+                  mobileConnectClient.pause();
+                } else {
+                  mobileConnectClient.resume();
+                }
+              } else {
+                togglePlayPause();
+              }
+            }}
+          >
             <Text style={styles.miniPlayIcon}>{isPlaying ? '❚❚' : '▶'}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.miniCtrl} onPress={() => void nextTrack(true)}>
+          <TouchableOpacity
+            style={styles.miniCtrl}
+            onPress={() => {
+              if (isRemote) {
+                mobileConnectClient.next();
+              } else {
+                void nextTrack(true);
+              }
+            }}
+          >
             <Text style={styles.miniNextIcon}>⏭</Text>
           </TouchableOpacity>
         </TouchableOpacity>
       ) : null}
+
+      <DevicesModal
+        visible={devicesModalVisible}
+        username={user.username}
+        userId={user.id}
+        onClose={() => setDevicesModalVisible(false)}
+      />
 
       {/* Bottom Tab Bar (matching boards 01, 04, 06) */}
       <View style={styles.bottomNav}>
@@ -1015,6 +1134,7 @@ const styles = StyleSheet.create({
   },
   greetingSub: { fontSize: 13, color: colors.textDim },
   greetingName: { fontSize: 22, fontWeight: '700', color: colors.textPrimary, marginTop: 2 },
+  headerRightBtns: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   avatarBtn: {
     width: 40,
     height: 40,
@@ -1022,6 +1142,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgControl,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatarBtnRemote: {
+    backgroundColor: colors.accentSurface,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
   },
   avatarBtnText: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
   sectionBlock: { gap: 12 },
@@ -1218,6 +1343,50 @@ const styles = StyleSheet.create({
   },
   libThumbRound: { borderRadius: 28 },
   libHeart: { fontSize: 22, color: colors.accent },
+
+  /* Notice & Remote Connect banners */
+  noticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginHorizontal: 12,
+    marginBottom: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.borderPill,
+  },
+  noticeText: { flex: 1, fontSize: 12, color: colors.textSecondary },
+  noticeDismiss: { fontSize: 12, fontWeight: '700', color: colors.accent },
+  remoteBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginHorizontal: 12,
+    marginBottom: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: colors.accentSurface,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+  },
+  remoteBarLeft: { flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 },
+  remoteDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent },
+  remoteBarText: { flex: 1, fontSize: 12, fontWeight: '600', color: colors.textPrimary },
+  remoteBarBtn: {
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(20, 19, 26, 0.45)',
+  },
+  remoteBarBtnText: { fontSize: 11, fontWeight: '600', color: colors.accentSoftText },
 
   /* Mini-player */
   miniPlayer: {
