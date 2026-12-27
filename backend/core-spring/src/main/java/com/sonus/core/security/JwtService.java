@@ -20,8 +20,11 @@ public class JwtService {
     public static final String CLAIM_TOKEN_TYPE = "token_type";
     public static final String CLAIM_EMAIL = "email";
     public static final String CLAIM_USERNAME = "username";
+    public static final String CLAIM_TRACK_ID = "track_id";
     public static final String TOKEN_TYPE_ACCESS = "ACCESS";
     public static final String TOKEN_TYPE_REFRESH = "REFRESH";
+    public static final String TOKEN_TYPE_STREAM = "STREAM";
+    public static final long STREAM_TOKEN_EXPIRATION_MS = 600_000L;
 
     private final SecretKey signingKey;
     private final long accessExpirationMs;
@@ -40,6 +43,29 @@ public class JwtService {
 
     public String generateRefreshToken(UUID userId, String email, String username) {
         return buildToken(userId, email, username, TOKEN_TYPE_REFRESH, refreshExpirationMs);
+    }
+
+    public String generateStreamToken(UUID userId, UUID trackId) {
+        Instant now = Instant.now();
+        Instant expiry = now.plusMillis(STREAM_TOKEN_EXPIRATION_MS);
+        return Jwts.builder()
+                .id(UUID.randomUUID().toString())
+                .subject(userId.toString())
+                .claim(CLAIM_TOKEN_TYPE, TOKEN_TYPE_STREAM)
+                .claim(CLAIM_TRACK_ID, trackId.toString())
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(expiry))
+                .signWith(signingKey, Jwts.SIG.HS256)
+                .compact();
+    }
+
+    public Claims parseAndValidateStreamToken(String token, UUID expectedTrackId) {
+        Claims claims = parseAndValidate(token, TOKEN_TYPE_STREAM);
+        String tokenTrackId = claims.get(CLAIM_TRACK_ID, String.class);
+        if (!expectedTrackId.toString().equals(tokenTrackId)) {
+            throw new JwtException("Stream token does not match requested track");
+        }
+        return claims;
     }
 
     public long getAccessExpirationMs() {

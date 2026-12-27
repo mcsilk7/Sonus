@@ -1,0 +1,43 @@
+from functools import lru_cache
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = "development"
+    database_url: str = "postgresql://sonus:sonus_dev_password@localhost:5432/sonus"
+    redis_url: str = "redis://:sonus_redis_dev_password@localhost:6379/0"
+    redis_events_stream: str = "sonus:events"
+    internal_api_key: str = "sonus_internal_dev_key_change_in_prod"
+
+    # Object storage (Cloudflare R2 in prod, MinIO in dev)
+    s3_endpoint_url: str = "http://minio:9000"
+    s3_public_endpoint_url: str = "http://localhost:9000"
+    s3_region: str = "us-east-1"
+    s3_bucket_name: str = "sonus-audio"
+    s3_access_key_id: str = "minioadmin"
+    s3_secret_access_key: str = "minioadmin"
+    s3_presigned_url_ttl_seconds: int = 3600
+
+    # Audio streaming & caching settings
+    audio_cache_dir: str = "/tmp/sonus-cache"
+    stream_url_cache_ttl_seconds: int = 900
+    cache_lock_ttl_seconds: int = 600
+    search_provider_timeout_seconds: float = 12.0
+
+    @property
+    def cache_path(self) -> Path:
+        path = Path(self.audio_cache_dir)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

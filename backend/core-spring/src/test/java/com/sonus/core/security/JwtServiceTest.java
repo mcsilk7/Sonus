@@ -49,4 +49,18 @@ class JwtServiceTest {
         assertThatThrownBy(() -> jwtService.parseAndValidate(refreshToken, JwtService.TOKEN_TYPE_ACCESS))
                 .isInstanceOf(JwtException.class);
     }
+
+    @Test
+    void shouldGenerateAndValidateScopedStreamToken() {
+        UUID userId = UUID.randomUUID();
+        UUID trackId = UUID.randomUUID();
+        UUID otherTrackId = UUID.randomUUID();
+
+        String streamToken = jwtService.generateStreamToken(userId, trackId);
+        Claims claims = jwtService.parseAndValidateStreamToken(streamToken, trackId);
+
+        assertThat(jwtService.extractUserId(claims)).isEqualTo(userId);
+        assertThatThrownBy(() -> jwtService.parseAndValidateStreamToken(streamToken, otherTrackId))
+                .isInstanceOf(JwtException.class);
+    }
 }
