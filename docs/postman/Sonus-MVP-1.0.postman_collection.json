@@ -1,0 +1,1303 @@
+{
+  "info": {
+    "_postman_id": "a1f9c8b4-7d3e-4b2a-9e6c-5f4d3c2b1a00",
+    "name": "Sonus MVP 1.0 - Full API Test Suite",
+    "description": "Kompletna kolekcja testów wszystkich publicznych endpointów Sonus (Spring Boot Core + integracja z FastAPI Media Engine). Gotowa do uruchomienia w Postman Collection Runner (zmienne są automatycznie uzupełniane między krokami).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "01. System & Health",
+      "item": [
+        {
+          "name": "Actuator Health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Service status is UP', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.eql('UP');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["actuator", "health"]
+            }
+          }
+        },
+        {
+          "name": "Actuator Info",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/info",
+              "host": ["{{baseUrl}}"],
+              "path": ["actuator", "info"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Auth (JWT)",
+      "item": [
+        {
+          "name": "Register New User",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const suffix = Date.now();",
+                  "pm.environment.set('testEmail', `sonus_test_${suffix}@sonus.app`);",
+                  "pm.environment.set('testUsername', `sonus_user_${suffix}`);",
+                  "if (!pm.environment.get('testPassword')) {",
+                  "    pm.environment.set('testPassword', 'SonusPass123!');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Returns accessToken, refreshToken and user', function () {",
+                  "    pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.refreshToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.tokenType).to.eql('Bearer');",
+                  "    pm.expect(body.user.id).to.be.a('string');",
+                  "    pm.expect(body.user.email).to.eql(pm.environment.get('testEmail'));",
+                  "});",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"username\": \"{{testUsername}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            }
+          }
+        },
+        {
+          "name": "Login User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Issues valid tokens on login', function () {",
+                  "    pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.refreshToken).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Refresh JWT Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Returns refreshed tokens', function () {",
+                  "    pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.refreshToken).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            }
+          }
+        },
+        {
+          "name": "Get Current User Profile (/me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Profile matches registered user', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.id).to.eql(pm.environment.get('userId'));",
+                  "    pm.expect(body.email).to.eql(pm.environment.get('testEmail'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "me"]
+            }
+          }
+        },
+        {
+          "name": "Get Current User Profile (Unauthorized - Negative)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "me"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Tracks Catalog",
+      "item": [
+        {
+          "name": "Upsert Track #1 (YOUTUBE)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Track has unified UUID and YOUTUBE provider', function () {",
+                  "    pm.expect(body.id).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.sourceProvider).to.eql('YOUTUBE');",
+                  "    pm.expect(body.externalId).to.eql('K0HSD_i2DvA');",
+                  "});",
+                  "pm.environment.set('trackId', body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceProvider\": \"YOUTUBE\",\n  \"externalId\": \"K0HSD_i2DvA\",\n  \"title\": \"Around the World\",\n  \"artist\": \"Daft Punk\",\n  \"album\": \"Homework\",\n  \"durationMs\": 429000,\n  \"sourceUrl\": \"https://www.youtube.com/watch?v=K0HSD_i2DvA\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks"]
+            }
+          }
+        },
+        {
+          "name": "Upsert Track #2 (SOUNDCLOUD)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Second track persisted with UUID', function () {",
+                  "    pm.expect(body.id).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.sourceProvider).to.eql('SOUNDCLOUD');",
+                  "});",
+                  "pm.environment.set('secondTrackId', body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceProvider\": \"SOUNDCLOUD\",\n  \"externalId\": \"sc-demo-track-001\",\n  \"title\": \"Nightcall (Demo)\",\n  \"artist\": \"Kavinsky\",\n  \"album\": \"OutRun\",\n  \"durationMs\": 258000\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks"]
+            }
+          }
+        },
+        {
+          "name": "List Tracks (Paginated)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns paginated items', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.items).to.be.an('array').that.is.not.empty;",
+                  "    pm.expect(body.totalElements).to.be.at.least(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter Local Catalog Tracks (?q=)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Filter finds Around the World', function () {",
+                  "    const body = pm.response.json();",
+                  "    const found = body.items.some(t => t.id === pm.environment.get('trackId'));",
+                  "    pm.expect(found).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks?q=Around&page=0&size=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks"],
+              "query": [
+                { "key": "q", "value": "Around" },
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Track by UUID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns requested track', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.id).to.eql(pm.environment.get('trackId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks/{{trackId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks", "{{trackId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Unified Search (Spring -> FastAPI)",
+      "item": [
+        {
+          "name": "Search All Providers (YOUTUBE + SOUNDCLOUD + LOCAL)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Returns unified search results with internal UUIDs', function () {",
+                  "    pm.expect(body.results).to.be.an('array');",
+                  "    if (body.results.length > 0) {",
+                  "        pm.expect(body.results[0].id).to.be.a('string').and.not.empty;",
+                  "        pm.expect(body.results[0].sourceProvider).to.be.oneOf(['YOUTUBE', 'SOUNDCLOUD', 'LOCAL']);",
+                  "    }",
+                  "});",
+                  "const ytTrack = body.results.find(t => t.sourceProvider === 'YOUTUBE') || body.results[0];",
+                  "if (ytTrack && ytTrack.id) {",
+                  "    pm.environment.set('searchTrackId', ytTrack.id);",
+                  "} else {",
+                  "    pm.environment.set('searchTrackId', pm.environment.get('trackId'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/search?q=daft punk around the world&providers=YOUTUBE,SOUNDCLOUD,LOCAL&limit=3",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "daft punk around the world" },
+                { "key": "providers", "value": "YOUTUBE,SOUNDCLOUD,LOCAL" },
+                { "key": "limit", "value": "3" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search YouTube Only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('All results come from YOUTUBE', function () {",
+                  "    const body = pm.response.json();",
+                  "    body.results.forEach(item => pm.expect(item.sourceProvider).to.eql('YOUTUBE'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/search?q=daft punk&providers=YOUTUBE&limit=3",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "daft punk" },
+                { "key": "providers", "value": "YOUTUBE" },
+                { "key": "limit", "value": "3" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search SoundCloud Only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('All results come from SOUNDCLOUD', function () {",
+                  "    const body = pm.response.json();",
+                  "    body.results.forEach(item => pm.expect(item.sourceProvider).to.eql('SOUNDCLOUD'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/search?q=synthwave&providers=SOUNDCLOUD&limit=3",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "synthwave" },
+                { "key": "providers", "value": "SOUNDCLOUD" },
+                { "key": "limit", "value": "3" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search Local Only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('All results come from LOCAL', function () {",
+                  "    const body = pm.response.json();",
+                  "    body.results.forEach(item => pm.expect(item.sourceProvider).to.eql('LOCAL'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/search?q=a&providers=LOCAL&limit=5",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "a" },
+                { "key": "providers", "value": "LOCAL" },
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Playback & Streaming (R2 / FastAPI)",
+      "item": [
+        {
+          "name": "Resolve Playback (PROXY_STREAM or PRESIGNED_URL)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Returns valid playback mode and streamUrl', function () {",
+                  "    pm.expect(body.trackId).to.eql(pm.environment.get('searchTrackId'));",
+                  "    pm.expect(body.mode).to.be.oneOf(['PROXY_STREAM', 'PRESIGNED_URL']);",
+                  "    pm.expect(body.streamUrl).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.environment.set('playbackMode', body.mode);",
+                  "pm.environment.set('streamUrl', body.streamUrl);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks/{{searchTrackId}}/playback",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks", "{{searchTrackId}}", "playback"]
+            }
+          }
+        },
+        {
+          "name": "Stream Audio Chunk (Range 0-65535 + Triggers Background Cache)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK or 206 Partial Content', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 206]);",
+                  "});",
+                  "pm.test('Returns non-empty audio bytes', function () {",
+                  "    pm.expect(pm.response.responseSize).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Range", "value": "bytes=0-65535" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks/{{searchTrackId}}/stream",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks", "{{searchTrackId}}", "stream"]
+            }
+          }
+        },
+        {
+          "name": "Re-check Playback (Verify Cache / PRESIGNED_URL)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Playback resolution returns valid URL', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.mode).to.be.oneOf(['PROXY_STREAM', 'PRESIGNED_URL']);",
+                  "    pm.expect(body.streamUrl).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks/{{searchTrackId}}/playback",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks", "{{searchTrackId}}", "playback"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Likes",
+      "item": [
+        {
+          "name": "Like Track",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Track marked as liked', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.trackId).to.eql(pm.environment.get('trackId'));",
+                  "    pm.expect(body.liked).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/likes/{{trackId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "likes", "{{trackId}}"]
+            }
+          }
+        },
+        {
+          "name": "Check Like Status (True)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Like status is true', function () {",
+                  "    pm.expect(pm.response.json().liked).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/likes/{{trackId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "likes", "{{trackId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "List Liked Tracks",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Liked track appears in list', function () {",
+                  "    const body = pm.response.json();",
+                  "    const found = body.items.some(i => i.track.id === pm.environment.get('trackId'));",
+                  "    pm.expect(found).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/likes?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "likes"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unlike Track",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/likes/{{trackId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "likes", "{{trackId}}"]
+            }
+          }
+        },
+        {
+          "name": "Check Like Status (False After Unlike)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Like status is false', function () {",
+                  "    pm.expect(pm.response.json().liked).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/likes/{{trackId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "likes", "{{trackId}}", "status"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "07. Playlists",
+      "item": [
+        {
+          "name": "Create Playlist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Playlist created with 0 tracks', function () {",
+                  "    pm.expect(body.id).to.be.a('string');",
+                  "    pm.expect(body.name).to.eql('Sonus Postman Mix');",
+                  "    pm.expect(body.trackCount).to.eql(0);",
+                  "});",
+                  "pm.environment.set('playlistId', body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sonus Postman Mix\",\n  \"description\": \"Automated Postman test playlist\",\n  \"isPublic\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "playlists"]
+            }
+          }
+        },
+        {
+          "name": "List My Playlists",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Created playlist is in list', function () {",
+                  "    const list = pm.response.json();",
+                  "    pm.expect(list.some(p => p.id === pm.environment.get('playlistId'))).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "playlists"]
+            }
+          }
+        },
+        {
+          "name": "Update Playlist Metadata",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Metadata updated', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.name).to.eql('Sonus Postman Mix (Updated)');",
+                  "    pm.expect(body.isPublic).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sonus Postman Mix (Updated)\",\n  \"description\": \"Updated description\",\n  \"isPublic\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "playlists", "{{playlistId}}"]
+            }
+          }
+        },
+        {
+          "name": "Add Track #1 to Playlist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Playlist now has 1 track at position 0', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.tracks.length).to.eql(1);",
+                  "    pm.expect(body.tracks[0].position).to.eql(0);",
+                  "    pm.expect(body.tracks[0].track.id).to.eql(pm.environment.get('trackId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackId\": \"{{trackId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}/tracks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "playlists", "{{playlistId}}", "tracks"]
+            }
+          }
+        },
+        {
+          "name": "Add Track #2 to Playlist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Playlist now has 2 tracks', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.tracks.length).to.eql(2);",
+                  "    pm.expect(body.tracks[1].position).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackId\": \"{{secondTrackId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}/tracks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "playlists", "{{playlistId}}", "tracks"]
+            }
+          }
+        },
+        {
+          "name": "Get Playlist Details",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Playlist returns ordered tracks', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.tracks.length).to.eql(2);",
+                  "    pm.expect(body.tracks[0].track.id).to.eql(pm.environment.get('trackId'));",
+                  "    pm.expect(body.tracks[1].track.id).to.eql(pm.environment.get('secondTrackId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "playlists", "{{playlistId}}"]
+            }
+          }
+        },
+        {
+          "name": "Reorder Playlist Tracks",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Track order reversed cleanly', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.tracks[0].track.id).to.eql(pm.environment.get('secondTrackId'));",
+                  "    pm.expect(body.tracks[0].position).to.eql(0);",
+                  "    pm.expect(body.tracks[1].track.id).to.eql(pm.environment.get('trackId'));",
+                  "    pm.expect(body.tracks[1].position).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackIds\": [\n    \"{{secondTrackId}}\",\n    \"{{trackId}}\"\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}/tracks/reorder",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "playlists", "{{playlistId}}", "tracks", "reorder"]
+            }
+          }
+        },
+        {
+          "name": "Remove Track #1 from Playlist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Remaining track compacted to position 0', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.tracks.length).to.eql(1);",
+                  "    pm.expect(body.tracks[0].position).to.eql(0);",
+                  "    pm.expect(body.tracks[0].track.id).to.eql(pm.environment.get('secondTrackId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}/tracks/{{trackId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "playlists", "{{playlistId}}", "tracks", "{{trackId}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Playlist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "playlists", "{{playlistId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "08. Listening History & Redis Streams",
+      "item": [
+        {
+          "name": "Record Play (Completed -> publishes TRACK_PLAYED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('History recorded with completed=true', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.completed).to.be.true;",
+                  "    pm.expect(body.skipped).to.be.false;",
+                  "    pm.expect(body.listenedMs).to.eql(420000);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackId\": \"{{trackId}}\",\n  \"listenedMs\": 420000,\n  \"completed\": true,\n  \"skipped\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/history",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "history"]
+            }
+          }
+        },
+        {
+          "name": "Record Play (Skipped -> publishes TRACK_PLAYED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('History recorded with skipped=true', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.completed).to.be.false;",
+                  "    pm.expect(body.skipped).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackId\": \"{{secondTrackId}}\",\n  \"listenedMs\": 12000,\n  \"completed\": false,\n  \"skipped\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/history",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "history"]
+            }
+          }
+        },
+        {
+          "name": "Record Play (Invalid: completed & skipped - Negative)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackId\": \"{{trackId}}\",\n  \"listenedMs\": 10000,\n  \"completed\": true,\n  \"skipped\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/history",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "history"]
+            }
+          }
+        },
+        {
+          "name": "Get Listening History",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('History contains recorded plays', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.items).to.be.an('array');",
+                  "    pm.expect(body.items.length).to.be.at.least(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/history?page=0&size=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "history"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

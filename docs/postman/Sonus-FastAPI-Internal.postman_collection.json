@@ -1,0 +1,396 @@
+{
+  "info": {
+    "_postman_id": "f4a2e9c1-3b7d-4e8a-9c12-7a6b5c4d3e2f",
+    "name": "Sonus FastAPI Media Engine (Internal Debug)",
+    "description": "Kolekcja testów wewnętrznych endpointów Python/FastAPI (media-ai-fastapi). Uwaga architektoniczna: zgodnie z zasadą #1 FastAPI działa wyłącznie w wewnętrznej sieci Dockera (bez wystawiania portu na hosta). Ta kolekcja służy wyłącznie do debugowania lokalnego (np. przy lokalnym uvicorn lub tymczasowym tunelu portu 8000).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01. Health & Security",
+      "item": [
+        {
+          "name": "FastAPI Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Database and Redis are UP', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.eql('UP');",
+                  "    pm.expect(body.database).to.eql('UP');",
+                  "    pm.expect(body.redis).to.eql('UP');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/health",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "Internal Auth Missing Key (Negative -> 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized without X-Internal-Api-Key', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/search?q=daft+punk&limit=1",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "daft punk" },
+                { "key": "limit", "value": "1" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Internal Auth Wrong Key (Negative -> 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized with wrong X-Internal-Api-Key', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "wrong-key-123" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/search?q=daft+punk&limit=1",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "daft punk" },
+                { "key": "limit", "value": "1" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Internal Search Adapters",
+      "item": [
+        {
+          "name": "Search All Providers (YOUTUBE + SOUNDCLOUD + LOCAL)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns normalized SearchResponse schema', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.query).to.eql('daft punk around the world');",
+                  "    pm.expect(body.results).to.be.an('array');",
+                  "    pm.expect(body.providerErrors).to.be.an('object');",
+                  "    if (body.results.length > 0) {",
+                  "        const first = body.results[0];",
+                  "        pm.expect(first.sourceProvider).to.be.oneOf(['YOUTUBE', 'SOUNDCLOUD', 'LOCAL']);",
+                  "        pm.expect(first.externalId).to.be.a('string').and.not.empty;",
+                  "        pm.expect(first.title).to.be.a('string').and.not.empty;",
+                  "        pm.expect(first.artist).to.be.a('string').and.not.empty;",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/search?q=daft+punk+around+the+world&providers=YOUTUBE&providers=SOUNDCLOUD&providers=LOCAL&limit=3",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "daft punk around the world" },
+                { "key": "providers", "value": "YOUTUBE" },
+                { "key": "providers", "value": "SOUNDCLOUD" },
+                { "key": "providers", "value": "LOCAL" },
+                { "key": "limit", "value": "3" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search YouTube Adapter (ytmusicapi / yt-dlp)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Only YOUTUBE results returned', function () {",
+                  "    const body = pm.response.json();",
+                  "    body.results.forEach(r => pm.expect(r.sourceProvider).to.eql('YOUTUBE'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/search?q=daft+punk&providers=YOUTUBE&limit=3",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "daft punk" },
+                { "key": "providers", "value": "YOUTUBE" },
+                { "key": "limit", "value": "3" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search SoundCloud Adapter (yt-dlp scsearch)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Only SOUNDCLOUD results returned', function () {",
+                  "    const body = pm.response.json();",
+                  "    body.results.forEach(r => pm.expect(r.sourceProvider).to.eql('SOUNDCLOUD'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/search?q=synthwave&providers=SOUNDCLOUD&limit=3",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "synthwave" },
+                { "key": "providers", "value": "SOUNDCLOUD" },
+                { "key": "limit", "value": "3" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search Local Adapter (PostgreSQL LOCAL tracks)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Only LOCAL results returned', function () {",
+                  "    const body = pm.response.json();",
+                  "    body.results.forEach(r => pm.expect(r.sourceProvider).to.eql('LOCAL'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/search?q=a&providers=LOCAL&limit=5",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "search"],
+              "query": [
+                { "key": "q", "value": "a" },
+                { "key": "providers", "value": "LOCAL" },
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Internal Media Stream, Cache & Presign",
+      "item": [
+        {
+          "name": "Trigger Background Cache to R2/MinIO",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Cache scheduled or already cached', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.trackId).to.eql(pm.environment.get('searchTrackId'));",
+                  "    pm.expect(body.status).to.be.oneOf(['CACHING_SCHEDULED', 'ALREADY_CACHED']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/media/{{searchTrackId}}/cache",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "media", "{{searchTrackId}}", "cache"]
+            }
+          }
+        },
+        {
+          "name": "Stream Audio Chunk Directly from FastAPI (Range 0-65535)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK or 206 Partial Content', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 206]);",
+                  "});",
+                  "pm.test('Audio bytes streamed', function () {",
+                  "    pm.expect(pm.response.responseSize).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" },
+              { "key": "Range", "value": "bytes=0-65535" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/media/{{searchTrackId}}/stream",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "media", "{{searchTrackId}}", "stream"]
+            }
+          }
+        },
+        {
+          "name": "Get Presigned URL (200 if cached, 409 if still caching)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 (cached) or 409 (caching in progress)', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 409]);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test('Returns valid S3/R2 presignedUrl', function () {",
+                  "        const body = pm.response.json();",
+                  "        pm.expect(body.presignedUrl).to.be.a('string').and.include('http');",
+                  "        pm.expect(body.storageKey).to.be.a('string').and.not.empty;",
+                  "        pm.expect(body.expiresInSeconds).to.be.above(0);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/media/{{searchTrackId}}/presign",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "media", "{{searchTrackId}}", "presign"]
+            }
+          }
+        },
+        {
+          "name": "Presign Non-Existent Track (Negative -> 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/v1/media/00000000-0000-0000-0000-000000000000/presign",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "v1", "media", "00000000-0000-0000-0000-000000000000", "presign"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

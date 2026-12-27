@@ -45,9 +45,10 @@ services:
       - sonus-internal
 
   # Optional S3-compatible storage for local development (emulates Cloudflare R2).
+  # Uses community-maintained pgsty/minio drop-in image (official minio/minio was archived).
   # Enable with: docker compose --profile dev-storage up -d
   minio:
-    image: minio/minio:RELEASE.2025-02-07T23-21-09Z
+    image: pgsty/minio:latest
     container_name: sonus-minio
     profiles: ["dev-storage"]
     restart: unless-stopped
@@ -61,7 +62,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live || wget -qO- http://localhost:9000/minio/health/live || mc ready local"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -69,7 +70,7 @@ services:
       - sonus-internal
 
   minio-init:
-    image: minio/mc:RELEASE.2025-02-04T04-57-56Z
+    image: pgsty/mc:latest
     container_name: sonus-minio-init
     profiles: ["dev-storage"]
     depends_on:
