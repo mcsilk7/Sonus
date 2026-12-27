@@ -1422,6 +1422,152 @@
           }
         }
       ]
+    },
+    {
+      "name": "10. Offline & Sync (v1.3)",
+      "item": [
+        {
+          "name": "Resolve Track Download URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Download metadata returned', function () {",
+                  "    pm.expect(body.trackId).to.eql(pm.environment.get('trackId'));",
+                  "    pm.expect(['PRESIGNED_URL', 'PROXY_STREAM']).to.include(body.mode);",
+                  "    pm.expect(body.downloadUrl).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.suggestedFileName).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.expiresInSeconds).to.be.above(0);",
+                  "});",
+                  "pm.environment.set('downloadUrl', body.downloadUrl);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks/{{trackId}}/download",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks", "{{trackId}}", "download"]
+            }
+          }
+        },
+        {
+          "name": "Resolve Track Download - Not Found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404 Not Found', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks/00000000-0000-0000-0000-000000000000/download",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks", "00000000-0000-0000-0000-000000000000", "download"]
+            }
+          }
+        },
+        {
+          "name": "Sync Offline Listening History (Batch)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Date.now();",
+                  "pm.variables.set('offlinePlayedAt1', new Date(now - 3600 * 1000).toISOString());",
+                  "pm.variables.set('offlinePlayedAt2', new Date(now - 1800 * 1000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Batch synced with original playedAt timestamps', function () {",
+                  "    pm.expect(body.syncedCount).to.eql(2);",
+                  "    pm.expect(body.skippedMissingTracks).to.eql(0);",
+                  "    pm.expect(body.items).to.be.an('array').with.lengthOf(2);",
+                  "    pm.expect(body.items[0].completed).to.eql(true);",
+                  "    pm.expect(body.items[1].skipped).to.eql(true);",
+                  "    pm.expect(Date.parse(body.items[0].playedAt)).to.be.below(Date.parse(body.items[1].playedAt));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"entries\": [\n    {\n      \"trackId\": \"{{trackId}}\",\n      \"durationListenedMs\": 185000,\n      \"completed\": true,\n      \"skipped\": false,\n      \"playedAt\": \"{{offlinePlayedAt1}}\"\n    },\n    {\n      \"trackId\": \"{{trackId}}\",\n      \"listenedMs\": 22000,\n      \"completed\": false,\n      \"skipped\": true,\n      \"playedAt\": \"{{offlinePlayedAt2}}\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/history/sync",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "history", "sync"]
+            }
+          }
+        },
+        {
+          "name": "Sync Offline History - Invalid Payload (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"entries\": [\n    {\n      \"trackId\": \"{{trackId}}\",\n      \"listenedMs\": 5000,\n      \"completed\": true,\n      \"skipped\": true,\n      \"playedAt\": \"2026-12-26T10:00:00Z\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/history/sync",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "history", "sync"]
+            }
+          }
+        }
+      ]
     }
   ]
 }

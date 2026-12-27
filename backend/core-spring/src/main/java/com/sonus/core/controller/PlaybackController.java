@@ -1,5 +1,6 @@
 package com.sonus.core.controller;
 
+import com.sonus.core.dto.playback.DownloadResponse;
 import com.sonus.core.dto.playback.PlaybackResponse;
 import com.sonus.core.security.SonusUserDetails;
 import com.sonus.core.service.PlaybackService;
@@ -30,6 +31,14 @@ public class PlaybackController {
             @PathVariable UUID trackId
     ) {
         return ResponseEntity.ok(playbackService.resolvePlayback(principal.getUserId(), trackId));
+    }
+
+    @GetMapping("/{trackId}/download")
+    public ResponseEntity<DownloadResponse> resolveDownload(
+            @AuthenticationPrincipal SonusUserDetails principal,
+            @PathVariable UUID trackId
+    ) {
+        return ResponseEntity.ok(playbackService.resolveDownload(principal.getUserId(), trackId));
     }
 
     @GetMapping("/{trackId}/stream")

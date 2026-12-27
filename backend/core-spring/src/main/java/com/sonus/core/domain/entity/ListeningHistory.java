@@ -46,11 +46,23 @@ public class ListeningHistory {
     }
 
     public ListeningHistory(User user, Track track, Integer listenedMs, boolean completed, boolean skipped) {
+        this(user, track, listenedMs, completed, skipped, null);
+    }
+
+    public ListeningHistory(
+            User user,
+            Track track,
+            Integer listenedMs,
+            boolean completed,
+            boolean skipped,
+            Instant playedAt
+    ) {
         this.user = user;
         this.track = track;
         this.listenedMs = listenedMs != null ? listenedMs : 0;
         this.completed = completed;
         this.skipped = skipped;
+        this.playedAt = playedAt;
     }
 
     @PrePersist

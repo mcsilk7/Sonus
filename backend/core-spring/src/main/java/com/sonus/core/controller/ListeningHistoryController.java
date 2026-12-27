@@ -3,6 +3,8 @@ package com.sonus.core.controller;
 import com.sonus.core.dto.common.PageResponse;
 import com.sonus.core.dto.history.ListeningHistoryResponse;
 import com.sonus.core.dto.history.RecordPlayRequest;
+import com.sonus.core.dto.history.SyncHistoryRequest;
+import com.sonus.core.dto.history.SyncHistoryResponse;
 import com.sonus.core.security.SonusUserDetails;
 import com.sonus.core.service.ListeningHistoryService;
 import jakarta.validation.Valid;
@@ -45,5 +47,14 @@ public class ListeningHistoryController {
     ) {
         ListeningHistoryResponse saved = historyService.recordPlay(principal.getUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+
+    @PostMapping("/sync")
+    public ResponseEntity<SyncHistoryResponse> syncOfflineHistory(
+            @AuthenticationPrincipal SonusUserDetails principal,
+            @Valid @RequestBody SyncHistoryRequest request
+    ) {
+        SyncHistoryResponse synced = historyService.syncOfflineHistory(principal.getUserId(), request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(synced);
     }
 }

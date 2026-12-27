@@ -4,6 +4,7 @@ import com.sonus.core.client.MediaEngineClient;
 import com.sonus.core.client.dto.FastApiPresignResponseDto;
 import com.sonus.core.domain.entity.Track;
 import com.sonus.core.domain.enums.SourceProvider;
+import com.sonus.core.dto.playback.DownloadResponse;
 import com.sonus.core.dto.playback.PlaybackMode;
 import com.sonus.core.dto.playback.PlaybackResponse;
 import com.sonus.core.exception.ResourceNotFoundException;
@@ -66,6 +67,43 @@ public class PlaybackService {
         );
     }
 
+    @Transactional(readOnly = true)
+    public DownloadResponse resolveDownload(UUID userId, UUID trackId) {
+        Track track = trackRepository.findById(trackId)
+                .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
+
+        if (shouldUsePresignedUrl(track)) {
+            FastApiPresignResponseDto presigned = mediaEngineClient.getPresignedUrl(trackId);
+            String resolvedMime = presigned.mimeType() != null ? presigned.mimeType() : track.getMimeType();
+            return new DownloadResponse(
+                    trackId,
+                    PlaybackMode.PRESIGNED_URL,
+                    presigned.presignedUrl(),
+                    track.getFileSizeBytes(),
+                    resolvedMime,
+                    track.getCoverUrl(),
+                    buildSuggestedFileName(trackId, resolvedMime),
+                    true,
+                    presigned.expiresInSeconds()
+            );
+        }
+
+        String streamToken = jwtService.generateStreamToken(userId, trackId);
+        String downloadUrl = "/api/v1/tracks/" + trackId + "/stream?streamToken=" + streamToken;
+        String resolvedMime = track.getMimeType();
+        return new DownloadResponse(
+                trackId,
+                PlaybackMode.PROXY_STREAM,
+                downloadUrl,
+                track.getFileSizeBytes(),
+                resolvedMime,
+                track.getCoverUrl(),
+                buildSuggestedFileName(trackId, resolvedMime),
+                false,
+                (int) (JwtService.STREAM_TOKEN_EXPIRATION_MS / 1000L)
+        );
+    }
+
     public ResponseEntity<StreamingResponseBody> streamTrack(UUID trackId, String rangeHeader) {
         Track track = trackRepository.findById(trackId)
                 .orElseThrow(() -> new ResourceNotFoundException("Track not found: " + trackId));
@@ -106,5 +144,32 @@ public class PlaybackService {
     private static boolean shouldUsePresignedUrl(Track track) {
         return track.getSourceProvider() == SourceProvider.LOCAL
                 || (track.isCached() && track.getStorageKey() != null && !track.getStorageKey().isBlank());
+    }
+
+    private static String buildSuggestedFileName(UUID trackId, String mimeType) {
+        return trackId + "." + extensionForMimeType(mimeType);
+    }
+
+    private static String extensionForMimeType(String mimeType) {
+        if (mimeType == null || mimeType.isBlank()) {
+            return "mp3";
+        }
+        String lower = mimeType.toLowerCase();
+        if (lower.contains("webm")) {
+            return "webm";
+        }
+        if (lower.contains("mp4") || lower.contains("m4a") || lower.contains("aac")) {
+            return "m4a";
+        }
+        if (lower.contains("ogg") || lower.contains("opus")) {
+            return "ogg";
+        }
+        if (lower.contains("flac")) {
+            return "flac";
+        }
+        if (lower.contains("wav")) {
+            return "wav";
+        }
+        return "mp3";
     }
 }
