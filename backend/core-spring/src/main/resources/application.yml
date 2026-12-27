@@ -1,0 +1,66 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: sonus-core-spring
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/sonus}
+    username: ${SPRING_DATASOURCE_USERNAME:sonus}
+    password: ${SPRING_DATASOURCE_PASSWORD:sonus_dev_password}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 20000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    locations: classpath:db/migration
+    validate-on-migrate: true
+
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:sonus_redis_dev_password}
+      timeout: 3s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+sonus:
+  jwt:
+    secret: ${SONUS_JWT_SECRET:c29udXMtZGV2LWp3dC1zZWNyZXQta2V5LXBsZWFzZS1jaGFuZ2UtaW4tcHJvZHVjdGlvbi0yMDI2}
+    access-expiration-ms: ${SONUS_JWT_ACCESS_EXPIRATION_MS:900000}
+    refresh-expiration-ms: ${SONUS_JWT_REFRESH_EXPIRATION_MS:2592000000}
+  media-service:
+    url: ${SONUS_MEDIA_SERVICE_URL:http://localhost:8000}
+    internal-api-key: ${SONUS_INTERNAL_API_KEY:sonus_internal_dev_key_change_in_prod}
+  redis:
+    events-stream: ${SONUS_REDIS_EVENTS_STREAM:sonus:events}
+  cors:
+    allowed-origins: ${SONUS_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+
+logging:
+  level:
+    com.sonus.core: INFO
+    org.flywaydb: INFO
