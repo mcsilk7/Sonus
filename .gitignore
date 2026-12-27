@@ -39,10 +39,9 @@ node_modules/
 clients/apps/desktop/dist/
 clients/apps/desktop/dist-electron/
 clients/apps/desktop/release/
-clients/apps/mobile/android/build/
-clients/apps/mobile/android/app/build/
-clients/apps/mobile/ios/build/
-clients/apps/mobile/ios/Pods/
+clients/apps/mobile/android/
+clients/apps/mobile/ios/
+clients/apps/mobile/.expo/
 clients/packages/shared/dist/
 *.tsbuildinfo
 

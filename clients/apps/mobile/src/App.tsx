@@ -71,7 +71,9 @@ export function App(): React.JSX.Element {
     if (currentTrack && resolvedAudioUrl) {
       void loadAndPlayNativeTrack(currentTrack, resolvedAudioUrl);
     }
-  }, [currentTrack, resolvedAudioUrl]);
+    // Only reload native TrackPlayer when resolvedAudioUrl changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedAudioUrl]);
 
   useEffect(() => {
     if (!currentTrack || !resolvedAudioUrl) {

@@ -2,23 +2,29 @@
   "name": "@sonus/mobile",
   "version": "1.0.0",
   "private": true,
+  "main": "index.js",
   "scripts": {
-    "start": "react-native start",
-    "android": "react-native run-android",
-    "ios": "react-native run-ios",
+    "start": "expo start --dev-client",
+    "prebuild": "expo prebuild --platform android",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "clean": "rm -rf android/build ios/build"
+    "clean": "rm -rf android ios"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.1.0",
     "@sonus/shared": "workspace:*",
+    "expo": "~52.0.37",
+    "expo-build-properties": "~0.13.2",
+    "expo-dev-client": "~5.0.14",
     "react": "18.3.1",
     "react-native": "0.76.6",
     "react-native-track-player": "^4.1.1",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@babel/core": "^7.25.2",
     "@types/react": "^18.3.18",
     "typescript": "^5.7.3"
   }
