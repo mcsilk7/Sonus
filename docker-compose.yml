@@ -89,9 +89,10 @@ services:
     networks:
       - sonus-internal
 
-  # Internal Media & AI Engine - intentionally NOT exposed to host ports.
-  # Only reachable by core-spring over the `sonus-internal` Docker network.
+  # Internal Media & AI Engine (HTTP API for search & low-latency streaming).
+  # Intentionally NOT exposed to host ports and NEVER loads LAION-CLAP into memory.
   media-ai-fastapi:
+    image: sonus-media-ai:latest
     build:
       context: ./backend/media-ai-fastapi
       dockerfile: Dockerfile
@@ -126,6 +127,48 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    networks:
+      - sonus-internal
+
+  # Independent ML Worker sharing the same image & codebase as media-ai-fastapi.
+  # Consumes Redis Streams (sonus:events), runs lazy LAION-CLAP inference, and persists model weights in ml_model_cache.
+  media-ai-worker:
+    image: sonus-media-ai:latest
+    build:
+      context: ./backend/media-ai-fastapi
+      dockerfile: Dockerfile
+    container_name: sonus-media-ai-worker
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      core-spring:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sonus}:${POSTGRES_PASSWORD:-sonus_dev_password}@postgres:5432/${POSTGRES_DB:-sonus}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-sonus_redis_dev_password}@redis:6379/0
+      REDIS_EVENTS_STREAM: ${REDIS_EVENTS_STREAM:-sonus:events}
+      REDIS_CONSUMER_GROUP: ${REDIS_CONSUMER_GROUP:-sonus-ml-group}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
+      S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL:-http://localhost:9000}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-sonus-audio}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin}
+      AUDIO_CACHE_DIR: /tmp/sonus-cache
+      HF_HOME: /cache/huggingface
+      TORCH_HOME: /cache/torch
+      CLAP_MODEL_ID: ${CLAP_MODEL_ID:-laion/clap-htsat-unfused}
+      ML_DEVICE: ${ML_DEVICE:-auto}
+      CACHE_MAX_SIZE_BYTES: ${CACHE_MAX_SIZE_BYTES:-5368709120}
+      LRU_CLEANER_INTERVAL_SECONDS: ${LRU_CLEANER_INTERVAL_SECONDS:-300}
+    volumes:
+      - ml_model_cache:/cache
+      - worker_temp:/tmp/sonus-cache
     networks:
       - sonus-internal
 
@@ -174,6 +217,8 @@ volumes:
   redis_data:
   minio_data:
   fastapi_cache:
+  ml_model_cache:
+  worker_temp:
 
 networks:
   sonus-internal:

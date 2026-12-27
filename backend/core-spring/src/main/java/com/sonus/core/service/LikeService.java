@@ -7,6 +7,7 @@ import com.sonus.core.dto.common.PageResponse;
 import com.sonus.core.dto.like.LikeStatusResponse;
 import com.sonus.core.dto.like.LikedTrackResponse;
 import com.sonus.core.dto.track.TrackResponse;
+import com.sonus.core.events.TrackPlayedEventPublisher;
 import com.sonus.core.exception.ResourceNotFoundException;
 import com.sonus.core.repository.LikedTrackRepository;
 import com.sonus.core.repository.TrackRepository;
@@ -23,15 +24,18 @@ public class LikeService {
     private final LikedTrackRepository likedTrackRepository;
     private final TrackRepository trackRepository;
     private final UserRepository userRepository;
+    private final TrackPlayedEventPublisher eventPublisher;
 
     public LikeService(
             LikedTrackRepository likedTrackRepository,
             TrackRepository trackRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            TrackPlayedEventPublisher eventPublisher
     ) {
         this.likedTrackRepository = likedTrackRepository;
         this.trackRepository = trackRepository;
         this.userRepository = userRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional(readOnly = true)
@@ -53,6 +57,7 @@ public class LikeService {
         if (!likedTrackRepository.existsByIdUserIdAndIdTrackId(userId, trackId)) {
             User user = userRepository.getReferenceById(userId);
             likedTrackRepository.save(new LikedTrack(user, track));
+            eventPublisher.publishTrackLikedAfterCommit(userId, track);
         }
 
         return new LikeStatusResponse(trackId, true);

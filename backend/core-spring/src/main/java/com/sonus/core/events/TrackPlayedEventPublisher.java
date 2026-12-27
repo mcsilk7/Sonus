@@ -1,8 +1,11 @@
 package com.sonus.core.events;
 
 import com.sonus.core.config.SonusProperties;
+import com.sonus.core.domain.entity.Track;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.connection.stream.RecordId;
@@ -62,6 +65,44 @@ public class TrackPlayedEventPublisher {
                     event.historyId(),
                     event.userId(),
                     event.trackId(),
+                    streamKey,
+                    ex
+            );
+        }
+    }
+
+    public void publishTrackLikedAfterCommit(UUID userId, Track track) {
+        Runnable publishTask = () -> publishTrackLikedNow(userId, track);
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publishTask.run();
+                }
+            });
+        } else {
+            publishTask.run();
+        }
+    }
+
+    public void publishTrackLikedNow(UUID userId, Track track) {
+        Map<String, String> payload = new LinkedHashMap<>();
+        payload.put("eventType", "TRACK_LIKED");
+        payload.put("userId", userId.toString());
+        payload.put("trackId", track.getId().toString());
+        payload.put("sourceProvider", track.getSourceProvider().name());
+        payload.put("externalId", track.getExternalId());
+        payload.put("likedAt", Instant.now().toString());
+
+        try {
+            StringRecord record = StreamRecords.string(payload).withStreamKey(streamKey);
+            RecordId recordId = redisTemplate.opsForStream().add(record);
+            log.debug("Published TRACK_LIKED event to stream {} with recordId={}", streamKey, recordId);
+        } catch (RuntimeException ex) {
+            log.error(
+                    "Failed to publish TRACK_LIKED event (userId={}, trackId={}) to Redis stream {}",
+                    userId,
+                    track.getId(),
                     streamKey,
                     ex
             );

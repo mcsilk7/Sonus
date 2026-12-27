@@ -42,6 +42,146 @@ class YouTubeAdapter(MediaProviderAdapter):
         target_url = source_url or f"https://www.youtube.com/watch?v={external_id}"
         return await asyncio.to_thread(self._extract_stream, target_url)
 
+    async def discover_related(
+        self,
+        seeds: list[tuple[str, str, str, str]],
+        limit: int = 12,
+    ) -> list[SearchTrackResult]:
+        """
+        Discovers related tracks via ytmusicapi from seed tuples:
+        (source_provider, external_id, artist, title).
+        Uses watch playlists for YOUTUBE seeds and artist/song queries for LOCAL/SOUNDCLOUD.
+        """
+        if not seeds or limit <= 0:
+            return []
+        return await asyncio.to_thread(self._discover_related_sync, seeds, limit)
+
+    async def discover_cold_start(self, limit: int = 10) -> list[SearchTrackResult]:
+        """
+        Fetches trending / chart songs from ytmusicapi for cold-start users.
+        """
+        if limit <= 0:
+            return []
+        return await asyncio.to_thread(self._discover_cold_start_sync, limit)
+
+    def _discover_related_sync(
+        self,
+        seeds: list[tuple[str, str, str, str]],
+        limit: int,
+    ) -> list[SearchTrackResult]:
+        results: list[SearchTrackResult] = []
+        seen_ids: set[str] = {ext_id for prov, ext_id, _, _ in seeds if prov == "YOUTUBE"}
+        seed_titles = {title.strip().lower() for _, _, _, title in seeds if title}
+        per_seed = max(3, (limit // max(1, len(seeds))) + 2)
+
+        for provider, external_id, artist, title in seeds:
+            if len(results) >= limit:
+                break
+            try:
+                if provider == "YOUTUBE" and external_id:
+                    watch = self._ytmusic.get_watch_playlist(
+                        videoId=external_id,
+                        limit=per_seed + 3,
+                    )
+                    raw_tracks = (watch or {}).get("tracks") or []
+                    for item in raw_tracks:
+                        mapped = self._map_ytmusic_song(item)
+                        if not mapped or mapped.externalId in seen_ids:
+                            continue
+                        seen_ids.add(mapped.externalId)
+                        results.append(mapped)
+                        if len(results) >= limit:
+                            break
+                else:
+                    query = f"{artist} {title}".strip() if artist else title
+                    if not query:
+                        continue
+                    raw_items = self._ytmusic.search(query, filter="songs", limit=per_seed + 2)
+                    for item in raw_items or []:
+                        mapped = self._map_ytmusic_song(item)
+                        if not mapped or mapped.externalId in seen_ids:
+                            continue
+                        if mapped.title.strip().lower() in seed_titles:
+                            continue
+                        seen_ids.add(mapped.externalId)
+                        results.append(mapped)
+                        if len(results) >= limit:
+                            break
+            except Exception as exc:
+                logger.warning(
+                    "ytmusicapi discovery failed for seed (%s:%s): %s",
+                    provider,
+                    external_id,
+                    exc,
+                )
+
+        return results[:limit]
+
+    def _discover_cold_start_sync(self, limit: int) -> list[SearchTrackResult]:
+        results: list[SearchTrackResult] = []
+        seen_ids: set[str] = set()
+        try:
+            charts = self._ytmusic.get_charts(country="ZZ")
+            songs_block = (charts or {}).get("songs") or {}
+            items = songs_block.get("items") or []
+            for item in items:
+                mapped = self._map_ytmusic_song(item)
+                if not mapped or mapped.externalId in seen_ids:
+                    continue
+                seen_ids.add(mapped.externalId)
+                results.append(mapped)
+                if len(results) >= limit:
+                    return results
+        except Exception as exc:
+            logger.warning("ytmusicapi get_charts failed for cold start, falling back to search: %s", exc)
+
+        try:
+            fallback = self._search_ytmusic("top hits popular songs", limit)
+            for mapped in fallback:
+                if mapped.externalId not in seen_ids:
+                    seen_ids.add(mapped.externalId)
+                    results.append(mapped)
+                if len(results) >= limit:
+                    break
+        except Exception as exc:
+            logger.warning("ytmusicapi cold-start fallback search failed: %s", exc)
+
+        return results[:limit]
+
+    def _map_ytmusic_song(self, item: dict[str, Any]) -> SearchTrackResult | None:
+        video_id = item.get("videoId")
+        title = item.get("title")
+        if not video_id or not title:
+            return None
+
+        artists = item.get("artists") or []
+        artist_names = [a.get("name", "").strip() for a in artists if isinstance(a, dict) and a.get("name")]
+        artist = ", ".join(artist_names) if artist_names else "Unknown Artist"
+
+        album_obj = item.get("album")
+        album = album_obj.get("name") if isinstance(album_obj, dict) else None
+
+        duration_raw = (
+            item.get("duration_seconds")
+            if item.get("duration_seconds") is not None
+            else (item.get("length") if item.get("length") is not None else item.get("duration"))
+        )
+        duration_ms = parse_duration_ms(duration_raw)
+
+        thumbnails = item.get("thumbnails") or item.get("thumbnail")
+        cover_url = self._pick_best_thumbnail(thumbnails if isinstance(thumbnails, list) else None)
+
+        return SearchTrackResult(
+            sourceProvider=SourceProvider.YOUTUBE,
+            externalId=str(video_id),
+            title=str(title).strip(),
+            artist=artist,
+            album=str(album).strip() if album else None,
+            durationMs=duration_ms,
+            coverUrl=cover_url,
+            sourceUrl=f"https://www.youtube.com/watch?v={video_id}",
+        )
+
     def _search_ytmusic(self, query: str, limit: int) -> list[SearchTrackResult]:
         raw_items = self._ytmusic.search(query, filter="songs", limit=limit)
         results: list[SearchTrackResult] = []

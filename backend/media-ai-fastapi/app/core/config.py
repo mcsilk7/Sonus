@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://sonus:sonus_dev_password@localhost:5432/sonus"
     redis_url: str = "redis://:sonus_redis_dev_password@localhost:6379/0"
     redis_events_stream: str = "sonus:events"
+    redis_consumer_group: str = "sonus-ml-group"
+    redis_consumer_name: str = ""
     internal_api_key: str = "sonus_internal_dev_key_change_in_prod"
 
     # Object storage (Cloudflare R2 in prod, MinIO in dev)
@@ -30,6 +32,16 @@ class Settings(BaseSettings):
     stream_url_cache_ttl_seconds: int = 900
     cache_lock_ttl_seconds: int = 600
     search_provider_timeout_seconds: float = 12.0
+    cache_max_size_bytes: int = 5 * 1024 * 1024 * 1024  # 5 GiB default
+    lru_cleaner_interval_seconds: int = 300  # Run LRU check every 5 minutes
+    recommendation_discovery_timeout_seconds: float = 8.0
+
+    # ML Worker & LAION-CLAP settings (loaded lazily only inside the worker)
+    clap_model_id: str = "laion/clap-htsat-unfused"
+    ml_device: str = "auto"  # auto | cpu | cuda
+    worker_block_ms: int = 5000
+    worker_batch_size: int = 10
+    ml_analysis_lock_ttl_seconds: int = 300
 
     @property
     def cache_path(self) -> Path:

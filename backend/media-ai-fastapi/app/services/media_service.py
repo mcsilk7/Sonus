@@ -109,6 +109,10 @@ class MediaService:
             raise TrackNotCachedError(f"Track {track_id} is not cached in object storage")
 
         url, ttl = await self._storage.generate_presigned_url(track.storage_key)
+        try:
+            await self._db.touch_track_accessed(track.id)
+        except Exception as exc:
+            logger.debug("Failed to update last_accessed_at for track %s: %s", track.id, exc)
         return PresignResponse(
             trackId=track.id,
             presignedUrl=url,
@@ -206,6 +210,18 @@ class MediaService:
                 mime_type=resolved.mimeType,
                 file_size_bytes=total_bytes,
             )
+            try:
+                await self._redis.publish_event(
+                    self._settings.redis_events_stream,
+                    {
+                        "eventType": "TRACK_CACHED",
+                        "trackId": str(track.id),
+                        "sourceProvider": str(track.source_provider),
+                        "storageKey": storage_key,
+                    },
+                )
+            except Exception as exc:
+                logger.warning("Failed to publish TRACK_CACHED event for track %s: %s", track.id, exc)
             logger.info(
                 "Cached track %s (%s:%s) to object storage key=%s (%d bytes)",
                 track.id,

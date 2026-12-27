@@ -1,7 +1,7 @@
 [project]
 name = "sonus-media-ai-fastapi"
-version = "1.0.0"
-description = "Sonus MVP 1.0 Internal Media Extraction, Search, Caching & AI Service"
+version = "1.1.0"
+description = "Sonus v1.1 Internal Media Extraction, Search, Caching & AI Service"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0,<1.0.0",
@@ -14,6 +14,11 @@ dependencies = [
     "boto3>=1.36.0,<2.0.0",
     "redis>=5.2.0,<6.0.0",
     "psycopg[binary,pool]>=3.2.0,<4.0.0",
+    "numpy>=1.26.0,<3.0.0",
+    "scipy>=1.14.0,<2.0.0",
+    "transformers>=4.48.0,<5.0.0",
+    "safetensors>=0.4.5",
+    "huggingface-hub>=0.27.0",
 ]
 
 [project.optional-dependencies]

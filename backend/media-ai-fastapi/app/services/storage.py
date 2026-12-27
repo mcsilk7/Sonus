@@ -58,6 +58,12 @@ class StorageService:
     async def upload_file(self, local_path: Path, storage_key: str, content_type: str) -> None:
         await asyncio.to_thread(self._upload_file_sync, local_path, storage_key, content_type)
 
+    async def download_file(self, storage_key: str, destination: Path) -> None:
+        await asyncio.to_thread(self._download_file_sync, storage_key, destination)
+
+    async def delete_object(self, storage_key: str) -> None:
+        await asyncio.to_thread(self._delete_object_sync, storage_key)
+
     async def generate_presigned_url(
         self, storage_key: str, ttl_seconds: int | None = None
     ) -> tuple[str, int]:
@@ -88,6 +94,23 @@ class StorageService:
             Key=storage_key,
             ExtraArgs={"ContentType": content_type},
         )
+
+    def _download_file_sync(self, storage_key: str, destination: Path) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        self._internal_client.download_file(
+            Bucket=self._bucket,
+            Key=storage_key,
+            Filename=str(destination),
+        )
+
+    def _delete_object_sync(self, storage_key: str) -> None:
+        try:
+            self._internal_client.delete_object(Bucket=self._bucket, Key=storage_key)
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code in ("404", "NoSuchKey", "NotFound"):
+                return
+            raise
 
     def _generate_presigned_url_sync(self, storage_key: str, ttl_seconds: int) -> str:
         return str(

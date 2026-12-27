@@ -9,11 +9,13 @@ from fastapi import FastAPI, Request
 
 from app.adapters import LocalAdapter, SoundCloudAdapter, YouTubeAdapter
 from app.api.internal import router as internal_router
+from app.api.recommendations import router as recommendations_router
 from app.core.config import get_settings
 from app.core.db import Database
 from app.core.redis_client import RedisCache
 from app.models.schemas import SourceProvider
 from app.services.media_service import MediaService
+from app.services.recommendation_service import RecommendationService
 from app.services.storage import StorageService
 
 logging.basicConfig(
@@ -41,8 +43,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
     )
 
+    youtube_adapter = YouTubeAdapter()
     adapters = {
-        SourceProvider.YOUTUBE: YouTubeAdapter(),
+        SourceProvider.YOUTUBE: youtube_adapter,
         SourceProvider.SOUNDCLOUD: SoundCloudAdapter(),
         SourceProvider.LOCAL: LocalAdapter(db),
     }
@@ -55,12 +58,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         adapters=adapters,
         http_client=http_client,
     )
+    recommendation_service = RecommendationService(
+        settings=settings,
+        db=db,
+        youtube_adapter=youtube_adapter,
+    )
 
     app.state.db = db
     app.state.redis_cache = redis_cache
     app.state.storage = storage
     app.state.http_client = http_client
     app.state.media_service = media_service
+    app.state.recommendation_service = recommendation_service
 
     logger.info("Sonus Media & AI FastAPI service started (env=%s)", settings.app_env)
     try:
@@ -76,7 +85,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Sonus Media & AI Engine (Internal)",
-        version="1.0.0",
+        version="1.1.0",
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,
@@ -93,6 +102,7 @@ def create_app() -> FastAPI:
         }
 
     app.include_router(internal_router)
+    app.include_router(recommendations_router)
     return app
 
 
