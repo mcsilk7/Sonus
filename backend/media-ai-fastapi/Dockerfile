@@ -8,6 +8,7 @@ ARG TORCH_VERSION=2.6.0
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/app \
     HF_HOME=/cache/huggingface \
     TORCH_HOME=/cache/torch
 

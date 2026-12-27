@@ -116,7 +116,7 @@ async def test_personalized_home_combines_buckets_and_penalizes_recent_48h() -> 
 
     recent_track = _make_track(title="Played Yesterday", artist="Artist Recent")
     fresh_vector_tracks = [
-        _make_track(title=f"Vec {i}", artist=f"Vec Artist {i}") for i in range(8)
+        _make_track(title=f"Vec {i}", artist=f"Vec Artist {i}") for i in range(7)
     ]
     forgotten_track = _make_track(title="Old Gem", artist="Forgotten Artist", provider="LOCAL")
     discovered_record = _make_track(title="Fresh Discovery", artist="New YT Artist")
