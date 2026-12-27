@@ -42,11 +42,13 @@ class AsyncStorageTokenStorage implements TokenStorage {
   }
 }
 
-// Android emulator maps host localhost to 10.0.2.2; iOS simulator uses localhost directly.
+// Android emulator maps host localhost to 10.0.2.2; physical devices can override via
+// EXPO_PUBLIC_API_BASE_URL (e.g. http://localhost:8080/api/v1 with `adb reverse`).
 const defaultBaseUrl =
-  Platform.OS === 'android'
+  process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ||
+  (Platform.OS === 'android'
     ? 'http://10.0.2.2:8080/api/v1'
-    : 'http://localhost:8080/api/v1';
+    : 'http://localhost:8080/api/v1');
 
 export const mobileApiClient = new SonusApiClient({
   baseUrl: defaultBaseUrl,
