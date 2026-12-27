@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { PlaylistSummary, Track } from '@sonus/shared';
-import { Play } from 'lucide-react';
+import { Heart, Play, Shuffle } from 'lucide-react';
 import { apiClient, usePlayerStore } from '../lib/sonus';
 import { TrackRow } from './TrackRow';
 
@@ -22,6 +22,8 @@ export function LikedView({
   const [error, setError] = useState<string | null>(null);
 
   const playQueue = usePlayerStore((s) => s.playQueue);
+  const shuffle = usePlayerStore((s) => s.shuffle);
+  const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
 
   useEffect(() => {
     let active = true;
@@ -35,7 +37,7 @@ export function LikedView({
         }
       } catch (err) {
         if (active) {
-          setError(err instanceof Error ? err.message : 'Nie udało się pobrać polubionych utworów');
+          setError(err instanceof Error ? err.message : 'Nie udało się pobrać ulubionych utworów');
         }
       } finally {
         if (active) {
@@ -50,26 +52,50 @@ export function LikedView({
   }, [refreshNonce]);
 
   if (loading) {
-    return <div className="empty-state">Ładowanie polubionych utworów...</div>;
+    return <div className="empty-state">Ładowanie ulubionych utworów...</div>;
   }
 
   return (
-    <div>
-      <div className="page-header">
+    <>
+      <div className="detail-hero">
+        <div className="detail-cover liked">
+          <Heart size={48} fill="#FF6A3D" stroke="none" />
+        </div>
         <div>
-          <h2 className="page-title">Polubione utwory</h2>
-          <p className="page-subtitle">
+          <div className="detail-kicker">Playlista</div>
+          <h2 className="detail-title">Ulubione utwory</h2>
+          <p className="detail-meta">
             {tracks.length} {tracks.length === 1 ? 'utwór' : 'utworów'} w Twojej bibliotece
           </p>
         </div>
+      </div>
+
+      <div className="detail-actions">
         <button
           type="button"
-          className="btn-primary"
-          style={{ width: 'auto' }}
+          className="circle-play-lg"
           disabled={tracks.length === 0}
+          title="Odtwórz wszystko"
           onClick={() => void playQueue(tracks, 0)}
         >
-          <Play size={16} /> Odtwórz wszystko
+          <Play size={18} fill="currentColor" />
+        </button>
+
+        <button
+          type="button"
+          className={`icon-btn ${shuffle ? 'active' : ''}`}
+          title="Odtwarzaj losowo"
+          disabled={tracks.length === 0}
+          onClick={() => {
+            if (!shuffle) {
+              toggleShuffle();
+            }
+            if (tracks.length > 0) {
+              void playQueue(tracks, Math.floor(Math.random() * tracks.length));
+            }
+          }}
+        >
+          <Shuffle size={19} />
         </button>
       </div>
 
@@ -77,11 +103,18 @@ export function LikedView({
 
       {tracks.length === 0 ? (
         <div className="empty-state">
-          <h3>Brak polubionych utworów</h3>
+          <h3>Brak ulubionych utworów</h3>
           <p>Kliknij serce przy dowolnym utworze, aby dodać go do tej listy.</p>
         </div>
       ) : (
-        <div className="track-list">
+        <div className="track-table">
+          <div className="track-table-header">
+            <span>#</span>
+            <span />
+            <span>TYTUŁ</span>
+            <span />
+            <span style={{ textAlign: 'right' }}>CZAS</span>
+          </div>
           {tracks.map((track, idx) => (
             <TrackRow
               key={track.id}
@@ -95,6 +128,6 @@ export function LikedView({
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }

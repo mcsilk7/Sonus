@@ -36,45 +36,31 @@ export function AuthScreen() {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <div className="auth-brand">
-          <div className="brand-mark">
-            <Music2 size={22} />
-          </div>
-          <div>
-            <h1>Sonus</h1>
-            <p>YouTube · SoundCloud · Biblioteka lokalna</p>
-          </div>
+        <div className="auth-logo-mark">
+          <Music2 size={26} />
         </div>
 
-        <div className="auth-tabs">
-          <button
-            type="button"
-            className={`auth-tab ${mode === 'login' ? 'active' : ''}`}
-            onClick={() => handleSwitchMode('login')}
-          >
-            Logowanie
-          </button>
-          <button
-            type="button"
-            className={`auth-tab ${mode === 'register' ? 'active' : ''}`}
-            onClick={() => handleSwitchMode('register')}
-          >
-            Rejestracja
-          </button>
+        <div className="auth-heading">
+          <h1>{mode === 'login' ? 'Witaj z powrotem' : 'Dołącz do Sonus'}</h1>
+          <p>
+            {mode === 'login'
+              ? 'Zaloguj się, aby wrócić do swojej muzyki'
+              : 'Utwórz konto, aby słuchać muzyki z YouTube, SoundCloud i R2'}
+          </p>
         </div>
 
         {error && <div className="alert-error">{error}</div>}
 
-        <form onSubmit={handleSubmit}>
+        <form className="auth-form" onSubmit={handleSubmit}>
           {mode === 'login' ? (
             <div className="form-field">
-              <label htmlFor="identifier">Email lub nazwa użytkownika</label>
+              <label htmlFor="identifier">E-mail lub nazwa użytkownika</label>
               <input
                 id="identifier"
                 className="input"
                 type="text"
                 autoComplete="username"
-                placeholder="np. kuba lub test@sonus.app"
+                placeholder="ty@przyklad.pl"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 required
@@ -83,13 +69,13 @@ export function AuthScreen() {
           ) : (
             <>
               <div className="form-field">
-                <label htmlFor="email">Email</label>
+                <label htmlFor="email">E-mail</label>
                 <input
                   id="email"
                   className="input"
                   type="email"
                   autoComplete="email"
-                  placeholder="jan@sonus.app"
+                  placeholder="ty@przyklad.pl"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -102,7 +88,7 @@ export function AuthScreen() {
                   className="input"
                   type="text"
                   autoComplete="username"
-                  placeholder="jan_kowalski"
+                  placeholder="kuba"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   minLength={3}
@@ -119,7 +105,7 @@ export function AuthScreen() {
               className="input"
               type="password"
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              placeholder="Minimum 8 znaków"
+              placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               minLength={mode === 'register' ? 8 : 1}
@@ -132,9 +118,35 @@ export function AuthScreen() {
               ? 'Przetwarzanie...'
               : mode === 'login'
                 ? 'Zaloguj się'
-                : 'Utwórz konto'}
+                : 'Zarejestruj się'}
           </button>
         </form>
+
+        <div className="auth-footer">
+          {mode === 'login' ? (
+            <>
+              Nie masz konta?
+              <button
+                type="button"
+                className="auth-link"
+                onClick={() => handleSwitchMode('register')}
+              >
+                Zarejestruj się
+              </button>
+            </>
+          ) : (
+            <>
+              Masz już konto?
+              <button
+                type="button"
+                className="auth-link"
+                onClick={() => handleSwitchMode('login')}
+              >
+                Zaloguj się
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

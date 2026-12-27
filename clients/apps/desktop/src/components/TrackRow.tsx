@@ -4,7 +4,7 @@ import {
   type PlaylistSummary,
   type Track,
 } from '@sonus/shared';
-import { Heart, ListPlus, Music, Pause, Play, Trash2 } from 'lucide-react';
+import { Download, Heart, ListPlus, Music, Pause, Play, Trash2 } from 'lucide-react';
 import { usePlayerStore } from '../lib/sonus';
 
 interface TrackRowProps {
@@ -51,9 +51,9 @@ export function TrackRow({
         onClick={() => (isCurrent ? togglePlayPause() : onPlay())}
       >
         {isCurrent && isPlaying ? (
-          <Pause size={16} />
+          <Pause size={15} />
         ) : isCurrent ? (
-          <Play size={16} />
+          <Play size={15} fill="currentColor" />
         ) : (
           <span>{index + 1}</span>
         )}
@@ -63,7 +63,7 @@ export function TrackRow({
         <img className="track-cover" src={track.coverUrl} alt={track.title} loading="lazy" />
       ) : (
         <div className="track-cover">
-          <Music size={18} />
+          <Music size={17} />
         </div>
       )}
 
@@ -75,22 +75,26 @@ export function TrackRow({
         </div>
       </div>
 
-      <div className="track-badges">
+      <div className="track-right-controls">
         <span className={`badge ${providerBadgeClass}`}>
           {formatProviderLabel(track.sourceProvider)}
         </span>
-        {track.cached && <span className="badge badge-cached">R2</span>}
-        {extraBadge && <span className={`badge ${extraBadge.className}`}>{extraBadge.label}</span>}
-      </div>
 
-      <div className="track-actions">
+        {track.cached && (
+          <span title="Zapisany w cache R2" style={{ color: '#6BA36B', display: 'inline-flex' }}>
+            <Download size={14} />
+          </span>
+        )}
+
+        {extraBadge && <span className={`badge ${extraBadge.className}`}>{extraBadge.label}</span>}
+
         <button
           type="button"
           className={`icon-btn ${track.liked ? 'liked' : ''}`}
-          title={track.liked ? 'Usuń z polubionych' : 'Polub utwór'}
+          title={track.liked ? 'Usuń z ulubionych' : 'Dodaj do ulubionych'}
           onClick={() => onToggleLike(track)}
         >
-          <Heart size={16} fill={track.liked ? 'currentColor' : 'none'} />
+          <Heart size={16} fill={track.liked ? '#FF6A3D' : 'none'} stroke={track.liked ? '#FF6A3D' : 'currentColor'} />
         </button>
 
         <button
@@ -134,9 +138,9 @@ export function TrackRow({
             <Trash2 size={15} />
           </button>
         )}
-
-        <span className="track-duration">{formatDurationMs(track.durationMs)}</span>
       </div>
+
+      <span className="track-duration">{formatDurationMs(track.durationMs)}</span>
     </div>
   );
 }

@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
+  Image,
   SafeAreaView,
+  ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -12,7 +15,9 @@ import TrackPlayer from 'react-native-track-player';
 import {
   formatDurationMs,
   formatProviderLabel,
+  type ListeningHistoryItem,
   type PlaylistSummary,
+  type SourceProvider,
   type Track,
 } from '@sonus/shared';
 import {
@@ -24,54 +29,98 @@ import {
   ensureTrackPlayerSetup,
   loadAndPlayNativeTrack,
 } from './player/trackPlayerService';
+import { AuthScreen } from './screens/AuthScreen';
+import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
+import { PlayerScreen } from './screens/PlayerScreen';
+import { ProfileScreen, SettingsScreen } from './screens/ProfileSettingsScreens';
+import { colors, moodTiles } from './theme';
+
+type MainTab = 'start' | 'search' | 'library' | 'player';
+type OverlayScreen = 'none' | 'player' | 'detail' | 'profile' | 'settings';
+type LibraryFilter = 'playlists' | 'artists' | 'albums';
+type SearchFilter = 'ALL' | SourceProvider;
 
 export function App(): React.JSX.Element {
   const user = useMobileAuthStore((s) => s.user);
   const isAuthenticated = useMobileAuthStore((s) => s.isAuthenticated);
   const isBootstrapping = useMobileAuthStore((s) => s.isBootstrapping);
-  const authError = useMobileAuthStore((s) => s.error);
   const bootstrap = useMobileAuthStore((s) => s.bootstrap);
-  const login = useMobileAuthStore((s) => s.login);
   const logout = useMobileAuthStore((s) => s.logout);
 
   const currentTrack = useMobilePlayerStore((s) => s.currentTrack);
   const resolvedAudioUrl = useMobilePlayerStore((s) => s.resolvedAudioUrl);
   const isPlaying = useMobilePlayerStore((s) => s.isPlaying);
-  const queueLength = useMobilePlayerStore((s) => s.queue.length);
   const playTrack = useMobilePlayerStore((s) => s.playTrack);
-  const playQueue = useMobilePlayerStore((s) => s.playQueue);
   const togglePlayPause = useMobilePlayerStore((s) => s.togglePlayPause);
   const nextTrack = useMobilePlayerStore((s) => s.nextTrack);
-  const previousTrack = useMobilePlayerStore((s) => s.previousTrack);
+  const syncTrackLiked = useMobilePlayerStore((s) => s.syncTrackLiked);
   const resetPlayer = useMobilePlayerStore((s) => s.reset);
 
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [tab, setTab] = useState<'search' | 'playlists'>('search');
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Track[]>([]);
+  const [tab, setTab] = useState<MainTab>('start');
+  const [overlay, setOverlay] = useState<OverlayScreen>('none');
+  const [activeCollection, setActiveCollection] = useState<MobileCollection | null>(null);
+
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [likedTracks, setLikedTracks] = useState<Track[]>([]);
+  const [history, setHistory] = useState<ListeningHistoryItem[]>([]);
+  const [catalogTracks, setCatalogTracks] = useState<Track[]>([]);
+
+  const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('playlists');
+  const [creatingPlaylist, setCreatingPlaylist] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+
+  const [query, setQuery] = useState('');
+  const [searchFilter, setSearchFilter] = useState<SearchFilter>('ALL');
+  const [searchResults, setSearchResults] = useState<Track[]>([]);
+  const [searchStatus, setSearchStatus] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     void bootstrap();
     void ensureTrackPlayerSetup();
   }, [bootstrap]);
 
+  const loadUserLibrary = useCallback(async () => {
+    try {
+      const [plList, likesRes, histRes, tracksRes] = await Promise.all([
+        mobileApiClient.listPlaylists().catch(() => [] as PlaylistSummary[]),
+        mobileApiClient.listLikes(0, 100).catch(() => null),
+        mobileApiClient.listHistory(0, 30).catch(() => null),
+        mobileApiClient.listTracks(undefined, 0, 50).catch(() => null),
+      ]);
+      setPlaylists(plList);
+      if (likesRes) {
+        setLikedTracks(likesRes.items.map((i) => i.track));
+      }
+      if (histRes) {
+        setHistory(histRes.items);
+      }
+      if (tracksRes) {
+        setCatalogTracks(tracksRes.items);
+      }
+    } catch {
+      // Handled silently if session expires
+    }
+  }, []);
+
   useEffect(() => {
     if (isAuthenticated) {
-      void mobileApiClient
-        .listPlaylists()
-        .then(setPlaylists)
-        .catch(() => {});
+      void loadUserLibrary();
+    } else {
+      setPlaylists([]);
+      setLikedTracks([]);
+      setHistory([]);
+      setCatalogTracks([]);
+      setSearchResults([]);
+      setOverlay('none');
+      setActiveCollection(null);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, loadUserLibrary]);
 
   useEffect(() => {
     if (currentTrack && resolvedAudioUrl) {
       void loadAndPlayNativeTrack(currentTrack, resolvedAudioUrl);
     }
-    // Only reload native TrackPlayer when resolvedAudioUrl changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedAudioUrl]);
 
@@ -86,261 +135,1060 @@ export function App(): React.JSX.Element {
     }
   }, [isPlaying, currentTrack, resolvedAudioUrl]);
 
-  const handleLogin = async () => {
-    try {
-      await login({ identifier: identifier.trim(), password });
-    } catch {
-      // Error displayed via authError
-    }
-  };
+  const handleLogout = useCallback(() => {
+    resetPlayer();
+    void TrackPlayer.reset();
+    void logout();
+  }, [logout, resetPlayer]);
 
-  const handleSearch = async () => {
-    if (!query.trim()) {
+  const handleToggleLike = useCallback(
+    async (track: Track) => {
+      const nextLiked = !track.liked;
+      syncTrackLiked(track.id, nextLiked);
+      setSearchResults((prev) =>
+        prev.map((t) => (t.id === track.id ? { ...t, liked: nextLiked } : t))
+      );
+      setCatalogTracks((prev) =>
+        prev.map((t) => (t.id === track.id ? { ...t, liked: nextLiked } : t))
+      );
+      setActiveCollection((prev) =>
+        prev
+          ? {
+              ...prev,
+              tracks: prev.tracks.map((t) =>
+                t.id === track.id ? { ...t, liked: nextLiked } : t
+              ),
+            }
+          : null
+      );
+
+      try {
+        if (nextLiked) {
+          await mobileApiClient.likeTrack(track.id);
+          setLikedTracks((prev) =>
+            prev.some((t) => t.id === track.id) ? prev : [{ ...track, liked: true }, ...prev]
+          );
+        } else {
+          await mobileApiClient.unlikeTrack(track.id);
+          setLikedTracks((prev) => prev.filter((t) => t.id !== track.id));
+        }
+      } catch {
+        syncTrackLiked(track.id, !nextLiked);
+      }
+    },
+    [syncTrackLiked]
+  );
+
+  const runSearch = async (rawQuery: string, filter: SearchFilter) => {
+    const trimmed = rawQuery.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      setSearchStatus(null);
       return;
     }
-    setStatusMessage('Wyszukiwanie...');
+    const providers: SourceProvider[] =
+      filter === 'ALL' ? ['YOUTUBE', 'SOUNDCLOUD', 'LOCAL'] : [filter];
+    setSearching(true);
+    setSearchStatus(null);
     try {
-      const res = await mobileApiClient.search(query.trim());
-      setResults(res.results);
-      setStatusMessage(res.results.length === 0 ? 'Brak wyników' : null);
+      const res = await mobileApiClient.search(trimmed, providers, 12);
+      setSearchResults(res.results);
+      if (res.results.length === 0) {
+        setSearchStatus(`Brak wyników dla „${trimmed}”`);
+      }
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : 'Błąd wyszukiwania');
+      setSearchStatus(err instanceof Error ? err.message : 'Błąd wyszukiwania');
+    } finally {
+      setSearching(false);
     }
   };
 
-  const handlePlayPlaylist = async (playlistId: string) => {
+  const handleCreatePlaylist = async () => {
+    const trimmed = newPlaylistName.trim();
+    if (!trimmed) {
+      return;
+    }
     try {
-      const detail = await mobileApiClient.getPlaylist(playlistId);
-      const tracks = detail.tracks.map((item) => item.track);
-      if (tracks.length > 0) {
-        await playQueue(tracks, 0);
-      }
-    } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : 'Nie udało się otworzyć playlisty');
+      await mobileApiClient.createPlaylist({ name: trimmed, isPublic: false });
+      setNewPlaylistName('');
+      setCreatingPlaylist(false);
+      await loadUserLibrary();
+    } catch {
+      // Keep form open
     }
   };
+
+  const handleOpenPlaylist = async (pl: PlaylistSummary) => {
+    try {
+      const detail = await mobileApiClient.getPlaylist(pl.id);
+      const tracks = detail.tracks.map((item) => item.track);
+      setActiveCollection({
+        kind: 'playlist',
+        id: detail.id,
+        title: detail.name,
+        subtitle: `Playlista · ${detail.ownerUsername} · ${tracks.length} utworów`,
+        coverUrl: detail.coverUrl,
+        tracks,
+      });
+      setOverlay('detail');
+    } catch {
+      // Ignore error
+    }
+  };
+
+  const handleDeletePlaylist = async (playlistId: string) => {
+    try {
+      await mobileApiClient.deletePlaylist(playlistId);
+      setOverlay('none');
+      setActiveCollection(null);
+      await loadUserLibrary();
+    } catch {
+      // Ignore error
+    }
+  };
+
+  const recentUniqueTracks = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Track[] = [];
+    for (const h of history) {
+      if (!seen.has(h.track.id)) {
+        seen.add(h.track.id);
+        out.push(h.track);
+      }
+      if (out.length >= 8) {
+        break;
+      }
+    }
+    return out;
+  }, [history]);
+
+  const artistsMap = useMemo(() => {
+    const map = new Map<string, Track[]>();
+    for (const t of catalogTracks) {
+      const key = t.artist || 'Nieznany artysta';
+      const arr = map.get(key) ?? [];
+      arr.push(t);
+      map.set(key, arr);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1].length - a[1].length);
+  }, [catalogTracks]);
+
+  const albumsMap = useMemo(() => {
+    const map = new Map<string, { artist: string; coverUrl: string | null; tracks: Track[] }>();
+    for (const t of catalogTracks) {
+      const name = t.album?.trim() || `${t.artist} — Single`;
+      const existing = map.get(name);
+      if (existing) {
+        existing.tracks.push(t);
+      } else {
+        map.set(name, { artist: t.artist, coverUrl: t.coverUrl, tracks: [t] });
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1].tracks.length - a[1].tracks.length);
+  }, [catalogTracks]);
 
   if (isBootstrapping) {
     return (
-      <SafeAreaView style={styles.container}>
-        <Text style={styles.subtitle}>Ładowanie Sonus...</Text>
+      <SafeAreaView style={styles.centerScreen}>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <View style={styles.bootMark}>
+          <Text style={styles.bootGlyph}>♫</Text>
+        </View>
+        <Text style={styles.bootText}>Ładowanie Sonus...</Text>
       </SafeAreaView>
     );
   }
 
   if (!isAuthenticated || !user) {
     return (
-      <SafeAreaView style={styles.authContainer}>
-        <Text style={styles.brand}>Sonus</Text>
-        <Text style={styles.subtitle}>Zaloguj się do swojego konta</Text>
-        {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
-        <TextInput
-          style={styles.input}
-          placeholder="Email lub nazwa użytkownika"
-          placeholderTextColor="#69748b"
-          autoCapitalize="none"
-          value={identifier}
-          onChangeText={setIdentifier}
-        />
-        <TextInput
-          style={styles.input}
-          placeholder="Hasło"
-          placeholderTextColor="#69748b"
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
-        <TouchableOpacity style={styles.primaryButton} onPress={() => void handleLogin()}>
-          <Text style={styles.primaryButtonText}>Zaloguj się</Text>
-        </TouchableOpacity>
-      </SafeAreaView>
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <AuthScreen />
+      </>
     );
   }
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.brandSmall}>Sonus · {user.username}</Text>
-        <TouchableOpacity
-          onPress={() => {
-            resetPlayer();
-            void TrackPlayer.reset();
-            void logout();
+  if (overlay === 'player') {
+    return (
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <PlayerScreen
+          onClose={() => {
+            setOverlay('none');
+            if (tab === 'player') {
+              setTab('start');
+            }
           }}
-        >
-          <Text style={styles.linkText}>Wyloguj</Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.tabs}>
-        <TouchableOpacity
-          style={[styles.tabBtn, tab === 'search' && styles.tabBtnActive]}
-          onPress={() => setTab('search')}
-        >
-          <Text style={styles.tabText}>Wyszukaj</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabBtn, tab === 'playlists' && styles.tabBtnActive]}
-          onPress={() => setTab('playlists')}
-        >
-          <Text style={styles.tabText}>Playlisty ({playlists.length})</Text>
-        </TouchableOpacity>
-      </View>
-
-      {tab === 'search' ? (
-        <View style={styles.content}>
-          <View style={styles.searchRow}>
-            <TextInput
-              style={[styles.input, { flex: 1, marginBottom: 0 }]}
-              placeholder="Szukaj w YouTube, SoundCloud, Lokalnych..."
-              placeholderTextColor="#69748b"
-              value={query}
-              onChangeText={setQuery}
-              onSubmitEditing={() => void handleSearch()}
-            />
-            <TouchableOpacity style={styles.searchBtn} onPress={() => void handleSearch()}>
-              <Text style={styles.primaryButtonText}>Szukaj</Text>
-            </TouchableOpacity>
-          </View>
-          {statusMessage ? <Text style={styles.subtitle}>{statusMessage}</Text> : null}
-          <FlatList
-            data={results}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={styles.trackRow}
-                onPress={() => void playTrack(item, results)}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.trackTitle} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                  <Text style={styles.trackArtist} numberOfLines={1}>
-                    {item.artist} · {formatProviderLabel(item.sourceProvider)}
-                  </Text>
-                </View>
-                <Text style={styles.durationText}>{formatDurationMs(item.durationMs)}</Text>
-              </TouchableOpacity>
-            )}
-          />
-        </View>
-      ) : (
-        <FlatList
-          style={styles.content}
-          data={playlists}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={styles.trackRow}
-              onPress={() => void handlePlayPlaylist(item.id)}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.trackTitle}>{item.name}</Text>
-                <Text style={styles.trackArtist}>{item.trackCount} utworów</Text>
-              </View>
-              <Text style={styles.linkText}>Odtwórz</Text>
-            </TouchableOpacity>
-          )}
+          onToggleLike={handleToggleLike}
         />
-      )}
+      </>
+    );
+  }
 
+  if (overlay === 'profile') {
+    return (
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <ProfileScreen
+          user={user}
+          likedCount={likedTracks.length}
+          playlistCount={playlists.length}
+          historyCount={history.length}
+          topArtists={artistsMap.map(([name]) => name)}
+          onBack={() => setOverlay('none')}
+          onOpenSettings={() => setOverlay('settings')}
+          onLogout={handleLogout}
+        />
+      </>
+    );
+  }
+
+  if (overlay === 'settings') {
+    return (
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <SettingsScreen
+          onBack={() => setOverlay('profile')}
+          onLogout={handleLogout}
+        />
+      </>
+    );
+  }
+
+  if (overlay === 'detail' && activeCollection) {
+    return (
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <DetailScreen
+          collection={activeCollection}
+          onBack={() => {
+            setOverlay('none');
+            setActiveCollection(null);
+          }}
+          onToggleLike={handleToggleLike}
+          onDeletePlaylist={handleDeletePlaylist}
+        />
+      </>
+    );
+  }
+
+  const userInitial = (user.username || user.email || 'S').slice(0, 1).toUpperCase();
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+
+      <View style={styles.body}>
+        {/* ===================== TAB: START (01_Mobile_Start) ===================== */}
+        {tab === 'start' ? (
+          <ScrollView contentContainerStyle={styles.scrollContent}>
+            <View style={styles.startHeader}>
+              <View>
+                <Text style={styles.greetingSub}>Dzień dobry</Text>
+                <Text style={styles.greetingName}>{user.username}</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.avatarBtn}
+                onPress={() => setOverlay('profile')}
+              >
+                <Text style={styles.avatarBtnText}>{userInitial}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Ostatnio odtwarzane: 104x104 cards */}
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionTitle}>Ostatnio odtwarzane</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.recentRow}>
+                  <TouchableOpacity
+                    style={styles.recentItem}
+                    onPress={() => {
+                      setActiveCollection({
+                        kind: 'likes',
+                        title: 'Ulubione utwory',
+                        subtitle: `${likedTracks.length} utworów`,
+                        tracks: likedTracks,
+                      });
+                      setOverlay('detail');
+                    }}
+                  >
+                    <View style={[styles.recentSquare, styles.likedSquare]}>
+                      <Text style={styles.recentHeart}>♥</Text>
+                    </View>
+                    <Text style={styles.recentLabel} numberOfLines={1}>
+                      Ulubione
+                    </Text>
+                  </TouchableOpacity>
+
+                  {recentUniqueTracks.map((track) => (
+                    <TouchableOpacity
+                      key={track.id}
+                      style={styles.recentItem}
+                      onPress={() => void playTrack(track, recentUniqueTracks)}
+                    >
+                      <View style={styles.recentSquare}>
+                        {track.coverUrl ? (
+                          <Image source={{ uri: track.coverUrl }} style={styles.fillImg} />
+                        ) : (
+                          <Text style={styles.placeholderGlyph}>♫</Text>
+                        )}
+                      </View>
+                      <Text style={styles.recentLabel} numberOfLines={1}>
+                        {track.title}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+
+                  {recentUniqueTracks.length === 0 &&
+                    playlists.slice(0, 3).map((pl) => (
+                      <TouchableOpacity
+                        key={pl.id}
+                        style={styles.recentItem}
+                        onPress={() => void handleOpenPlaylist(pl)}
+                      >
+                        <View style={styles.recentSquare}>
+                          {pl.coverUrl ? (
+                            <Image source={{ uri: pl.coverUrl }} style={styles.fillImg} />
+                          ) : (
+                            <Text style={styles.placeholderGlyph}>♫</Text>
+                          )}
+                        </View>
+                        <Text style={styles.recentLabel} numberOfLines={1}>
+                          {pl.name}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                </View>
+              </ScrollView>
+            </View>
+
+            {/* DLA CIEBIE warm amber feature card */}
+            <TouchableOpacity
+              style={styles.forYouCard}
+              onPress={() => {
+                if (catalogTracks.length > 0) {
+                  setActiveCollection({
+                    kind: 'catalog',
+                    title: 'Odkryj w tym tygodniu',
+                    subtitle: `Katalog Sonus · ${catalogTracks.length} utworów`,
+                    tracks: catalogTracks,
+                  });
+                  setOverlay('detail');
+                } else {
+                  setTab('search');
+                }
+              }}
+            >
+              <Text style={styles.forYouKicker}>DLA CIEBIE</Text>
+              <Text style={styles.forYouTitle}>Odkryj w tym tygodniu</Text>
+              <Text style={styles.forYouDesc}>
+                {catalogTracks.length > 0
+                  ? `${catalogTracks.length} utworów gotowych do odtwarzania z Twojej biblioteki`
+                  : 'Wyszukaj ulubionych artystów na YouTube, SoundCloud i w R2'}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Polecane dla Ciebie */}
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionTitle}>Polecane dla Ciebie</Text>
+              {catalogTracks.length === 0 ? (
+                <TouchableOpacity
+                  style={styles.emptyCard}
+                  onPress={() => setTab('search')}
+                >
+                  <Text style={styles.emptyCardText}>
+                    Brak utworów w katalogu — dotknij, aby wyszukać muzykę
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                catalogTracks.slice(0, 6).map((track) => (
+                  <TouchableOpacity
+                    key={track.id}
+                    style={styles.recRow}
+                    onPress={() => void playTrack(track, catalogTracks)}
+                  >
+                    <View style={styles.recThumb}>
+                      {track.coverUrl ? (
+                        <Image source={{ uri: track.coverUrl }} style={styles.fillImg} />
+                      ) : (
+                        <Text style={styles.smallGlyph}>♫</Text>
+                      )}
+                    </View>
+                    <View style={styles.flexOne}>
+                      <Text style={styles.recTitle} numberOfLines={1}>
+                        {track.title}
+                      </Text>
+                      <Text style={styles.recSub} numberOfLines={1}>
+                        {track.artist} · {formatProviderLabel(track.sourceProvider)}
+                      </Text>
+                    </View>
+                    <Text style={styles.durationText}>{formatDurationMs(track.durationMs)}</Text>
+                  </TouchableOpacity>
+                ))
+              )}
+            </View>
+          </ScrollView>
+        ) : null}
+
+        {/* ===================== TAB: SZUKAJ (06_Mobile_Wyszukiwarka) ===================== */}
+        {tab === 'search' ? (
+          <View style={styles.screenPad}>
+            <Text style={styles.pageTitle}>Szukaj</Text>
+
+            <View style={styles.searchBar}>
+              <Text style={styles.searchIcon}>⌕</Text>
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Utwory, artyści, playlisty…"
+                placeholderTextColor={colors.textDim}
+                value={query}
+                onChangeText={setQuery}
+                returnKeyType="search"
+                onSubmitEditing={() => void runSearch(query, searchFilter)}
+              />
+              {query.length > 0 ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    setQuery('');
+                    setSearchResults([]);
+                    setSearchStatus(null);
+                  }}
+                >
+                  <Text style={styles.clearBtn}>✕</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.chipScroll}
+            >
+              <View style={styles.chipRow}>
+                {(
+                  [
+                    { key: 'ALL', label: 'Wszystko' },
+                    { key: 'YOUTUBE', label: 'YouTube' },
+                    { key: 'SOUNDCLOUD', label: 'SoundCloud' },
+                    { key: 'LOCAL', label: 'Lokalne' },
+                  ] as const
+                ).map((chip) => {
+                  const active = searchFilter === chip.key;
+                  return (
+                    <TouchableOpacity
+                      key={chip.key}
+                      style={[styles.pill, active && styles.pillActive]}
+                      onPress={() => {
+                        setSearchFilter(chip.key);
+                        if (query.trim()) {
+                          void runSearch(query, chip.key);
+                        }
+                      }}
+                    >
+                      <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                        {chip.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+
+            {searching ? (
+              <Text style={styles.statusText}>Wyszukiwanie…</Text>
+            ) : searchStatus ? (
+              <Text style={styles.statusText}>{searchStatus}</Text>
+            ) : null}
+
+            {searchResults.length > 0 ? (
+              <FlatList
+                data={searchResults}
+                keyExtractor={(item) => item.id}
+                contentContainerStyle={{ paddingBottom: 110 }}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={styles.trackRow}
+                    onPress={() => void playTrack(item, searchResults)}
+                  >
+                    <View style={styles.recThumb}>
+                      {item.coverUrl ? (
+                        <Image source={{ uri: item.coverUrl }} style={styles.fillImg} />
+                      ) : (
+                        <Text style={styles.smallGlyph}>♫</Text>
+                      )}
+                    </View>
+                    <View style={styles.flexOne}>
+                      <Text style={styles.recTitle} numberOfLines={1}>
+                        {item.title}
+                      </Text>
+                      <Text style={styles.recSub} numberOfLines={1}>
+                        {item.artist} · {formatProviderLabel(item.sourceProvider)}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.likeTap}
+                      onPress={() => void handleToggleLike(item)}
+                    >
+                      <Text style={styles.heartSmall}>{item.liked ? '♥' : '♡'}</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.durationText}>{formatDurationMs(item.durationMs)}</Text>
+                  </TouchableOpacity>
+                )}
+              />
+            ) : (
+              <ScrollView contentContainerStyle={{ paddingBottom: 110 }}>
+                <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>
+                  Przeglądaj wg nastroju
+                </Text>
+                <View style={styles.moodGrid}>
+                  {moodTiles.map((tile) => (
+                    <TouchableOpacity
+                      key={tile.label}
+                      style={[styles.moodTile, { backgroundColor: tile.bg }]}
+                      onPress={() => {
+                        setQuery(tile.query);
+                        void runSearch(tile.query, searchFilter);
+                      }}
+                    >
+                      <Text style={styles.moodTileText}>{tile.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
+            )}
+          </View>
+        ) : null}
+
+        {/* ===================== TAB: BIBLIOTEKA (04_Mobile_Biblioteka) ===================== */}
+        {tab === 'library' ? (
+          <View style={styles.screenPad}>
+            <View style={styles.libHeader}>
+              <Text style={styles.pageTitle}>Twoja biblioteka</Text>
+              <TouchableOpacity
+                style={styles.plusBtn}
+                onPress={() => setCreatingPlaylist((prev) => !prev)}
+              >
+                <Text style={styles.plusText}>{creatingPlaylist ? '✕' : '+'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {creatingPlaylist ? (
+              <View style={styles.newPlRow}>
+                <TextInput
+                  style={styles.newPlInput}
+                  placeholder="Nazwa nowej playlisty"
+                  placeholderTextColor={colors.textSubtle}
+                  value={newPlaylistName}
+                  onChangeText={setNewPlaylistName}
+                  onSubmitEditing={() => void handleCreatePlaylist()}
+                />
+                <TouchableOpacity
+                  style={styles.newPlBtn}
+                  onPress={() => void handleCreatePlaylist()}
+                >
+                  <Text style={styles.newPlBtnText}>Dodaj</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            <View style={styles.chipRow}>
+              {(
+                [
+                  { key: 'playlists', label: 'Playlisty' },
+                  { key: 'artists', label: 'Artyści' },
+                  { key: 'albums', label: 'Albumy' },
+                ] as const
+              ).map((pill) => {
+                const active = libraryFilter === pill.key;
+                return (
+                  <TouchableOpacity
+                    key={pill.key}
+                    style={[styles.pill, active && styles.pillActive]}
+                    onPress={() => setLibraryFilter(pill.key)}
+                  >
+                    <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                      {pill.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <ScrollView contentContainerStyle={{ paddingBottom: 110, marginTop: 14 }}>
+              {libraryFilter === 'playlists' ? (
+                <>
+                  {/* Pinned Ulubione utwory */}
+                  <TouchableOpacity
+                    style={styles.libRowFirst}
+                    onPress={() => {
+                      setActiveCollection({
+                        kind: 'likes',
+                        title: 'Ulubione utwory',
+                        subtitle: `${likedTracks.length} utworów`,
+                        tracks: likedTracks,
+                      });
+                      setOverlay('detail');
+                    }}
+                  >
+                    <View style={[styles.libThumb, styles.likedSquare]}>
+                      <Text style={styles.libHeart}>♥</Text>
+                    </View>
+                    <View style={styles.flexOne}>
+                      <Text style={styles.recTitle}>Ulubione utwory</Text>
+                      <Text style={styles.recSub}>{likedTracks.length} utworów</Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  {playlists.map((pl) => (
+                    <TouchableOpacity
+                      key={pl.id}
+                      style={styles.libRow}
+                      onPress={() => void handleOpenPlaylist(pl)}
+                    >
+                      <View style={styles.libThumb}>
+                        {pl.coverUrl ? (
+                          <Image source={{ uri: pl.coverUrl }} style={styles.fillImg} />
+                        ) : (
+                          <Text style={styles.smallGlyph}>♫</Text>
+                        )}
+                      </View>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.recTitle} numberOfLines={1}>
+                          {pl.name}
+                        </Text>
+                        <Text style={styles.recSub}>Playlista · {pl.trackCount} utworów</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </>
+              ) : null}
+
+              {libraryFilter === 'artists'
+                ? artistsMap.map(([artistName, tracks], idx) => (
+                    <TouchableOpacity
+                      key={artistName}
+                      style={idx === 0 ? styles.libRowFirst : styles.libRow}
+                      onPress={() => {
+                        setActiveCollection({
+                          kind: 'artist',
+                          title: artistName,
+                          subtitle: `Artysta · ${tracks.length} utworów`,
+                          tracks,
+                        });
+                        setOverlay('detail');
+                      }}
+                    >
+                      <View style={[styles.libThumb, styles.libThumbRound]}>
+                        <Text style={styles.smallGlyph}>
+                          {artistName.slice(0, 1).toUpperCase()}
+                        </Text>
+                      </View>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.recTitle} numberOfLines={1}>
+                          {artistName}
+                        </Text>
+                        <Text style={styles.recSub}>Artysta · {tracks.length} utworów</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))
+                : null}
+
+              {libraryFilter === 'albums'
+                ? albumsMap.map(([albumName, data], idx) => (
+                    <TouchableOpacity
+                      key={albumName}
+                      style={idx === 0 ? styles.libRowFirst : styles.libRow}
+                      onPress={() => {
+                        setActiveCollection({
+                          kind: 'album',
+                          title: albumName,
+                          subtitle: `Album · ${data.artist} · ${data.tracks.length} utworów`,
+                          coverUrl: data.coverUrl,
+                          tracks: data.tracks,
+                        });
+                        setOverlay('detail');
+                      }}
+                    >
+                      <View style={styles.libThumb}>
+                        {data.coverUrl ? (
+                          <Image source={{ uri: data.coverUrl }} style={styles.fillImg} />
+                        ) : (
+                          <Text style={styles.smallGlyph}>◎</Text>
+                        )}
+                      </View>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.recTitle} numberOfLines={1}>
+                          {albumName}
+                        </Text>
+                        <Text style={styles.recSub}>Album · {data.artist}</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))
+                : null}
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Persistent Mini-Player bar above Bottom Nav */}
       {currentTrack ? (
-        <View style={styles.miniPlayer}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.trackTitle} numberOfLines={1}>
+        <TouchableOpacity
+          activeOpacity={0.92}
+          style={styles.miniPlayer}
+          onPress={() => setOverlay('player')}
+        >
+          <View style={styles.miniThumb}>
+            {currentTrack.coverUrl ? (
+              <Image source={{ uri: currentTrack.coverUrl }} style={styles.fillImg} />
+            ) : (
+              <Text style={styles.smallGlyph}>♫</Text>
+            )}
+          </View>
+          <View style={styles.flexOne}>
+            <Text style={styles.miniTitle} numberOfLines={1}>
               {currentTrack.title}
             </Text>
-            <Text style={styles.trackArtist} numberOfLines={1}>
-              {currentTrack.artist} · Kolejka: {queueLength}
+            <Text style={styles.miniArtist} numberOfLines={1}>
+              {currentTrack.artist}
             </Text>
           </View>
-          <View style={styles.controlsRow}>
-            <TouchableOpacity style={styles.ctrlBtn} onPress={() => void previousTrack()}>
-              <Text style={styles.ctrlText}>⏮</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.ctrlBtn} onPress={togglePlayPause}>
-              <Text style={styles.ctrlText}>{isPlaying ? '⏸' : '▶'}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.ctrlBtn} onPress={() => void nextTrack(true)}>
-              <Text style={styles.ctrlText}>⏭</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+          <TouchableOpacity
+            style={styles.miniCtrl}
+            onPress={() => void handleToggleLike(currentTrack)}
+          >
+            <Text style={styles.heartSmall}>{currentTrack.liked ? '♥' : '♡'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.miniPlayBtn} onPress={togglePlayPause}>
+            <Text style={styles.miniPlayIcon}>{isPlaying ? '❚❚' : '▶'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.miniCtrl} onPress={() => void nextTrack(true)}>
+            <Text style={styles.miniNextIcon}>⏭</Text>
+          </TouchableOpacity>
+        </TouchableOpacity>
       ) : null}
+
+      {/* Bottom Tab Bar (matching boards 01, 04, 06) */}
+      <View style={styles.bottomNav}>
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => setTab('start')}
+        >
+          <Text style={[styles.navIcon, tab === 'start' && styles.navActive]}>⌂</Text>
+          <Text style={[styles.navLabel, tab === 'start' && styles.navActive]}>Start</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => setTab('search')}
+        >
+          <Text style={[styles.navIcon, tab === 'search' && styles.navActive]}>⌕</Text>
+          <Text style={[styles.navLabel, tab === 'search' && styles.navActive]}>Szukaj</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => setTab('library')}
+        >
+          <Text style={[styles.navIcon, tab === 'library' && styles.navActive]}>♫</Text>
+          <Text style={[styles.navLabel, tab === 'library' && styles.navActive]}>Biblioteka</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => setOverlay('player')}
+        >
+          <Text style={styles.navIcon}>▶</Text>
+          <Text style={styles.navLabel}>Odtwarzacz</Text>
+        </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0b0d12', padding: 16 },
-  authContainer: { flex: 1, backgroundColor: '#0b0d12', justifyContent: 'center', padding: 24 },
-  brand: { fontSize: 32, fontWeight: '800', color: '#10b981', marginBottom: 8 },
-  brandSmall: { fontSize: 18, fontWeight: '700', color: '#f3f5f9' },
-  subtitle: { fontSize: 14, color: '#9aa4b8', marginBottom: 16 },
-  errorText: { color: '#fda4af', marginBottom: 12 },
-  input: {
-    backgroundColor: '#121620',
-    borderColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderRadius: 8,
-    color: '#f3f5f9',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 12,
+  safe: { flex: 1, backgroundColor: colors.bgBase },
+  body: { flex: 1 },
+  flexOne: { flex: 1 },
+  fillImg: { width: '100%', height: '100%' },
+  centerScreen: {
+    flex: 1,
+    backgroundColor: colors.bgBase,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
   },
-  primaryButton: {
-    backgroundColor: '#10b981',
-    borderRadius: 8,
-    paddingVertical: 12,
+  bootMark: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bootGlyph: { fontSize: 24, fontWeight: '800', color: colors.bgBase },
+  bootText: { fontSize: 14, color: colors.textDim },
+
+  /* Start Screen */
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 110,
+    gap: 26,
+  },
+  startHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
   },
-  primaryButtonText: { color: '#03150e', fontWeight: '700', fontSize: 14 },
-  header: {
+  greetingSub: { fontSize: 13, color: colors.textDim },
+  greetingName: { fontSize: 22, fontWeight: '700', color: colors.textPrimary, marginTop: 2 },
+  avatarBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.bgControl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarBtnText: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
+  sectionBlock: { gap: 12 },
+  sectionTitle: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
+  recentRow: { flexDirection: 'row', gap: 14 },
+  recentItem: { width: 104, gap: 6 },
+  recentSquare: {
+    width: 104,
+    height: 104,
+    borderRadius: 16,
+    backgroundColor: colors.bgElevated,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  likedSquare: {
+    backgroundColor: colors.accentSurface,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+  },
+  recentHeart: { fontSize: 32, color: colors.accent },
+  placeholderGlyph: { fontSize: 28, color: colors.textSubtle },
+  recentLabel: { fontSize: 12, color: colors.textSecondary, fontWeight: '500' },
+
+  forYouCard: {
+    backgroundColor: colors.accentSurface,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    borderRadius: 16,
+    padding: 20,
+    gap: 6,
+  },
+  forYouKicker: {
+    fontSize: 12,
+    color: colors.accentSoftText,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  forYouTitle: { fontSize: 19, fontWeight: '700', color: colors.textPrimary },
+  forYouDesc: { fontSize: 13, color: colors.textDim },
+
+  recRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 4,
+  },
+  recThumb: {
+    width: 52,
+    height: 52,
+    borderRadius: 12,
+    backgroundColor: colors.bgElevated,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smallGlyph: { fontSize: 18, color: colors.textSubtle },
+  recTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
+  recSub: { fontSize: 13, color: colors.textDim, marginTop: 2 },
+  durationText: { fontSize: 12, color: colors.textDim },
+  emptyCard: {
+    backgroundColor: colors.bgSurface,
+    borderRadius: 12,
+    padding: 18,
+    alignItems: 'center',
+  },
+  emptyCardText: { fontSize: 13, color: colors.textDim, textAlign: 'center' },
+
+  /* Search & Library Shared */
+  screenPad: {
+    flex: 1,
+    paddingHorizontal: 20,
+    paddingTop: 22,
+  },
+  pageTitle: { fontSize: 22, fontWeight: '700', color: colors.textPrimary, marginBottom: 16 },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.bgSurface,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 14,
+  },
+  searchIcon: { fontSize: 17, color: colors.textDim },
+  searchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, padding: 0 },
+  clearBtn: { fontSize: 14, color: colors.textDim, paddingHorizontal: 4 },
+  chipScroll: { flexGrow: 0, marginBottom: 16 },
+  chipRow: { flexDirection: 'row', gap: 10 },
+  pill: {
+    borderWidth: 1,
+    borderColor: colors.borderPill,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+  },
+  pillActive: {
+    backgroundColor: colors.textPrimary,
+    borderColor: colors.textPrimary,
+  },
+  pillText: { fontSize: 13, color: colors.textSecondary },
+  pillTextActive: { color: colors.bgBase, fontWeight: '600' },
+  statusText: { fontSize: 13, color: colors.textDim, marginBottom: 10 },
+  trackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderRow,
+  },
+  likeTap: { padding: 4 },
+  heartSmall: { fontSize: 17, color: colors.accent },
+  moodGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  moodTile: {
+    width: '48%',
+    height: 88,
+    borderRadius: 14,
+    justifyContent: 'flex-end',
+    padding: 14,
+  },
+  moodTileText: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
+
+  /* Library */
+  libHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 14,
   },
-  linkText: { color: '#34d399', fontWeight: '600' },
-  tabs: { flexDirection: 'row', gap: 8, marginBottom: 14 },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: '#121620',
+  plusBtn: {
+    width: 34,
+    height: 34,
     alignItems: 'center',
-  },
-  tabBtnActive: { backgroundColor: 'rgba(16,185,129,0.2)' },
-  tabText: { color: '#f3f5f9', fontWeight: '600' },
-  content: { flex: 1 },
-  searchRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  searchBtn: {
-    backgroundColor: '#10b981',
-    borderRadius: 8,
-    paddingHorizontal: 14,
     justifyContent: 'center',
   },
-  trackRow: {
+  plusText: { fontSize: 24, color: colors.textPrimary, lineHeight: 26 },
+  newPlRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  newPlInput: {
+    flex: 1,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    borderRadius: 10,
+    color: colors.textPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+  },
+  newPlBtn: {
+    backgroundColor: colors.accent,
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    justifyContent: 'center',
+  },
+  newPlBtnText: { color: colors.bgBase, fontWeight: '700', fontSize: 13 },
+  libRowFirst: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
-    borderBottomWidth: 1,
-    gap: 12,
+    gap: 14,
+    paddingVertical: 8,
   },
-  trackTitle: { color: '#f3f5f9', fontSize: 14, fontWeight: '600' },
-  trackArtist: { color: '#9aa4b8', fontSize: 12, marginTop: 2 },
-  durationText: { color: '#69748b', fontSize: 12 },
+  libRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+  },
+  libThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: 10,
+    backgroundColor: colors.bgElevated,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  libThumbRound: { borderRadius: 28 },
+  libHeart: { fontSize: 22, color: colors.accent },
+
+  /* Mini-player */
   miniPlayer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#191f2d',
-    borderRadius: 12,
-    padding: 12,
     gap: 10,
-    marginTop: 8,
+    marginHorizontal: 12,
+    marginBottom: 8,
+    padding: 10,
+    borderRadius: 14,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
   },
-  controlsRow: { flexDirection: 'row', gap: 8 },
-  ctrlBtn: { padding: 8 },
-  ctrlText: { color: '#f3f5f9', fontSize: 18 },
+  miniThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: colors.bgControl,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniTitle: { fontSize: 13, fontWeight: '600', color: colors.textPrimary },
+  miniArtist: { fontSize: 12, color: colors.textDim, marginTop: 1 },
+  miniCtrl: { padding: 6 },
+  miniPlayBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.textPrimary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniPlayIcon: { fontSize: 13, color: colors.bgBase, fontWeight: '700' },
+  miniNextIcon: { fontSize: 17, color: colors.textPrimary },
+
+  /* Bottom Navigation */
+  bottomNav: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 16,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+    backgroundColor: colors.bgBase,
+  },
+  navItem: { alignItems: 'center', gap: 3, minWidth: 64 },
+  navIcon: { fontSize: 19, color: colors.textDim },
+  navLabel: { fontSize: 11, color: colors.textDim },
+  navActive: { color: colors.accent },
 });

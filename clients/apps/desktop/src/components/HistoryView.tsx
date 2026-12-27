@@ -46,16 +46,14 @@ export function HistoryView({
   }));
 
   return (
-    <div>
-      <div className="page-header">
+    <>
+      <div className="topbar-row">
         <div>
-          <h2 className="page-title">Historia odsłuchań</h2>
-          <p className="page-subtitle">
-            Ostatnio odtwarzane utwory (każdy wpis publikuje zdarzenie TRACK_PLAYED na Redis Streams)
-          </p>
+          <h2 className="page-title">Ostatnio odtwarzane</h2>
+          <p className="page-subtitle">Historia odsłuchań zapisana w Sonus</p>
         </div>
         <button type="button" className="btn-secondary" onClick={() => void loadHistory()}>
-          <RefreshCw size={15} /> Odśwież
+          <RefreshCw size={14} /> Odśwież
         </button>
       </div>
 
@@ -69,7 +67,14 @@ export function HistoryView({
           <p>Odtwórz lub pomiń utwór, aby pojawił się tutaj pierwszy wpis.</p>
         </div>
       ) : (
-        <div className="track-list">
+        <div className="track-table">
+          <div className="track-table-header">
+            <span>#</span>
+            <span />
+            <span>TYTUŁ</span>
+            <span />
+            <span style={{ textAlign: 'right' }}>CZAS</span>
+          </div>
           {items.map((entry, idx) => {
             const track = mappedTracks[idx];
             const extraBadge = entry.completed
@@ -92,6 +97,6 @@ export function HistoryView({
           })}
         </div>
       )}
-    </div>
+    </>
   );
 }

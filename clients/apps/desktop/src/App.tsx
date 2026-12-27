@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { PlaylistSummary, Track } from '@sonus/shared';
 import { AuthScreen } from './components/AuthScreen';
+import { CollectionView } from './components/CollectionView';
 import { HistoryView } from './components/HistoryView';
+import { HomeView } from './components/HomeView';
+import { LibraryView } from './components/LibraryView';
 import { LikedView } from './components/LikedView';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistView } from './components/PlaylistView';
@@ -20,12 +23,13 @@ export function App() {
   const syncTrackLiked = usePlayerStore((s) => s.syncTrackLiked);
   const resetPlayer = usePlayerStore((s) => s.reset);
 
-  const [activeView, setActiveView] = useState<ActiveView>({ type: 'search' });
+  const [activeView, setActiveView] = useState<ActiveView>({ type: 'home' });
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
+  const [likedCount, setLikedCount] = useState(0);
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [likedOverrides, setLikedOverrides] = useState<Record<string, boolean>>({});
   const [likesRefreshNonce, setLikesRefreshNonce] = useState(0);
-  const [queueOpen, setQueueOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -48,15 +52,26 @@ export function App() {
     }
   }, []);
 
+  const loadLikedCount = useCallback(async () => {
+    try {
+      const likesPage = await apiClient.listLikes(0, 1);
+      setLikedCount(likesPage.totalElements);
+    } catch {
+      // Ignore if session expires
+    }
+  }, []);
+
   useEffect(() => {
     if (isAuthenticated) {
       void loadPlaylists();
+      void loadLikedCount();
     } else {
       setPlaylists([]);
+      setLikedCount(0);
       setSearchResults([]);
       setLikedOverrides({});
     }
-  }, [isAuthenticated, loadPlaylists]);
+  }, [isAuthenticated, loadPlaylists, loadLikedCount]);
 
   const handleToggleLike = useCallback(
     async (track: Track) => {
@@ -65,6 +80,7 @@ export function App() {
       setSearchResults((prev) =>
         prev.map((item) => (item.id === track.id ? { ...item, liked: nextLiked } : item))
       );
+      setLikedCount((count) => Math.max(0, count + (nextLiked ? 1 : -1)));
       syncTrackLiked(track.id, nextLiked);
 
       try {
@@ -75,11 +91,11 @@ export function App() {
         }
         setLikesRefreshNonce((n) => n + 1);
       } catch (err) {
-        // Revert optimistic update on error
         setLikedOverrides((prev) => ({ ...prev, [track.id]: !nextLiked }));
         setSearchResults((prev) =>
           prev.map((item) => (item.id === track.id ? { ...item, liked: !nextLiked } : item))
         );
+        setLikedCount((count) => Math.max(0, count + (nextLiked ? -1 : 1)));
         syncTrackLiked(track.id, !nextLiked);
         showToast(err instanceof Error ? err.message : 'Nie udało się zmienić polubienia');
       }
@@ -105,7 +121,7 @@ export function App() {
     async (playlistId: string) => {
       await apiClient.deletePlaylist(playlistId);
       await loadPlaylists();
-      setActiveView({ type: 'search' });
+      setActiveView({ type: 'library' });
       showToast('Playlista została usunięta');
     },
     [loadPlaylists, showToast]
@@ -144,6 +160,8 @@ export function App() {
 
   return (
     <div className="app-shell">
+      {toast && <div className="toast-banner">{toast}</div>}
+
       <div className="app-body">
         <Sidebar
           user={user}
@@ -155,26 +173,35 @@ export function App() {
         />
 
         <main className="main-content">
-          {toast && (
-            <div
-              className="alert-warning"
-              style={{
-                background: 'var(--accent-soft)',
-                borderColor: 'var(--accent)',
-                color: 'var(--accent-hover)',
-              }}
-            >
-              {toast}
-            </div>
+          {activeView.type === 'home' && (
+            <HomeView
+              user={user}
+              playlists={playlists}
+              likedCount={likedCount}
+              likedOverrides={likedOverrides}
+              onSelectView={setActiveView}
+              onToggleLike={handleToggleLike}
+              onAddToPlaylist={handleAddToPlaylist}
+            />
           )}
 
           {activeView.type === 'search' && (
             <SearchView
+              initialQuery={activeView.initialQuery}
               playlists={playlists}
               results={searchResults}
               setResults={setSearchResults}
               onToggleLike={handleToggleLike}
               onAddToPlaylist={handleAddToPlaylist}
+            />
+          )}
+
+          {activeView.type === 'library' && (
+            <LibraryView
+              playlists={playlists}
+              likedCount={likedCount}
+              likedOverrides={likedOverrides}
+              onSelectView={setActiveView}
             />
           )}
 
@@ -205,6 +232,20 @@ export function App() {
               onAddToPlaylist={handleAddToPlaylist}
               onDeletePlaylist={handleDeletePlaylist}
               onPlaylistMutated={loadPlaylists}
+            />
+          )}
+
+          {activeView.type === 'collection' && (
+            <CollectionView
+              kind={activeView.kind}
+              title={activeView.title}
+              subtitle={activeView.subtitle}
+              tracks={activeView.tracks}
+              playlists={playlists}
+              likedOverrides={likedOverrides}
+              onBack={() => setActiveView({ type: 'library' })}
+              onToggleLike={handleToggleLike}
+              onAddToPlaylist={handleAddToPlaylist}
             />
           )}
         </main>

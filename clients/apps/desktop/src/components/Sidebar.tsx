@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import type { PlaylistSummary, User } from '@sonus/shared';
-import { Clock, Heart, ListMusic, LogOut, Music2, Plus, Search } from 'lucide-react';
+import type { PlaylistSummary, Track, User } from '@sonus/shared';
+import { Clock, Home, LogOut, Music, Plus, Search } from 'lucide-react';
 
 export type ActiveView =
-  | { type: 'search' }
+  | { type: 'home' }
+  | { type: 'search'; initialQuery?: string }
+  | { type: 'library' }
   | { type: 'likes' }
   | { type: 'history' }
-  | { type: 'playlist'; playlistId: string };
+  | { type: 'playlist'; playlistId: string }
+  | { type: 'collection'; kind: 'album' | 'artist' | 'catalog'; title: string; subtitle: string; tracks: Track[] };
 
 interface SidebarProps {
   user: User;
@@ -46,16 +49,29 @@ export function Sidebar({
     }
   };
 
+  const initials = (user.username || user.email || 'S').slice(0, 1).toUpperCase();
+
   return (
     <aside className="sidebar">
-      <div className="sidebar-logo">
-        <div className="brand-mark">
-          <Music2 size={20} />
+      <div className="sidebar-brand">
+        <div className="sidebar-brand-dot">
+          <Music size={14} />
         </div>
-        <span>Sonus</span>
+        <span className="sidebar-brand-title">Sonus</span>
       </div>
 
       <nav className="nav-section">
+        <button
+          type="button"
+          className={`nav-item ${activeView.type === 'home' ? 'active' : ''}`}
+          onClick={() => onSelectView({ type: 'home' })}
+        >
+          <span className="nav-item-left">
+            <Home size={17} />
+            <span className="nav-item-label">Start</span>
+          </span>
+        </button>
+
         <button
           type="button"
           className={`nav-item ${activeView.type === 'search' ? 'active' : ''}`}
@@ -63,18 +79,20 @@ export function Sidebar({
         >
           <span className="nav-item-left">
             <Search size={17} />
-            <span className="nav-item-label">Wyszukaj</span>
+            <span className="nav-item-label">Szukaj</span>
           </span>
         </button>
 
         <button
           type="button"
-          className={`nav-item ${activeView.type === 'likes' ? 'active' : ''}`}
-          onClick={() => onSelectView({ type: 'likes' })}
+          className={`nav-item ${
+            activeView.type === 'library' || activeView.type === 'collection' ? 'active' : ''
+          }`}
+          onClick={() => onSelectView({ type: 'library' })}
         >
           <span className="nav-item-left">
-            <Heart size={17} />
-            <span className="nav-item-label">Polubione</span>
+            <Music size={17} />
+            <span className="nav-item-label">Biblioteka</span>
           </span>
         </button>
 
@@ -85,20 +103,23 @@ export function Sidebar({
         >
           <span className="nav-item-left">
             <Clock size={17} />
-            <span className="nav-item-label">Historia odsłuchań</span>
+            <span className="nav-item-label">Historia</span>
           </span>
         </button>
       </nav>
 
-      <div className="playlist-header-row">
-        <span>Playlisty</span>
+      <div className="sidebar-divider" />
+
+      <div className="sidebar-section-header">
+        <span className="sidebar-section-label">TWOJE PLAYLISTY</span>
         <button
           type="button"
           className="icon-btn"
+          style={{ width: 26, height: 26 }}
           title="Nowa playlista"
           onClick={() => setCreating((prev) => !prev)}
         >
-          <Plus size={16} />
+          <Plus size={15} />
         </button>
       </div>
 
@@ -123,12 +144,18 @@ export function Sidebar({
             <button
               type="button"
               className="btn-secondary"
+              style={{ padding: '6px 10px', fontSize: 12 }}
               onClick={() => setCreating(false)}
               disabled={saving}
             >
               Anuluj
             </button>
-            <button type="submit" className="btn-secondary" disabled={saving}>
+            <button
+              type="submit"
+              className="btn-primary"
+              style={{ width: 'auto', padding: '6px 12px', fontSize: 12, borderRadius: 999 }}
+              disabled={saving}
+            >
               {saving ? 'Tworzenie...' : 'Utwórz'}
             </button>
           </div>
@@ -136,40 +163,42 @@ export function Sidebar({
       )}
 
       <div className="playlists-scroll">
-        {playlists.length === 0 ? (
-          <div style={{ padding: '8px', fontSize: 12, color: 'var(--text-muted)' }}>
-            Brak playlist. Kliknij +, aby dodać pierwszą.
-          </div>
-        ) : (
-          playlists.map((pl) => {
-            const isSelected = activeView.type === 'playlist' && activeView.playlistId === pl.id;
-            return (
-              <button
-                key={pl.id}
-                type="button"
-                className={`nav-item ${isSelected ? 'active' : ''}`}
-                onClick={() => onSelectView({ type: 'playlist', playlistId: pl.id })}
-              >
-                <span className="nav-item-left">
-                  <ListMusic size={16} />
-                  <span className="nav-item-label">{pl.name}</span>
-                </span>
-                <span className="count-pill">{pl.trackCount}</span>
-              </button>
-            );
-          })
-        )}
+        {playlists.map((pl) => {
+          const isSelected = activeView.type === 'playlist' && activeView.playlistId === pl.id;
+          return (
+            <button
+              key={pl.id}
+              type="button"
+              className={`nav-item ${isSelected ? 'active' : ''}`}
+              onClick={() => onSelectView({ type: 'playlist', playlistId: pl.id })}
+            >
+              <span className="nav-item-label">{pl.name}</span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          className={`nav-item ${activeView.type === 'likes' ? 'active' : ''}`}
+          onClick={() => onSelectView({ type: 'likes' })}
+        >
+          <span className="nav-item-label">Ulubione utwory</span>
+        </button>
       </div>
 
       <div className="sidebar-footer">
-        <div className="user-badge">
-          <div className="user-badge-name">{user.username}</div>
-          <div className="user-badge-email">{user.email}</div>
+        <div className="sidebar-user">
+          <div className="user-avatar-sm">{initials}</div>
+          <div className="user-badge">
+            <div className="user-badge-name">{user.username}</div>
+            <div className="user-badge-email">{user.email}</div>
+          </div>
         </div>
         <button
           type="button"
           className="icon-btn"
-          title="Wyloguj"
+          title="Wyloguj się"
+          style={{ color: 'var(--danger)' }}
           onClick={() => void onLogout()}
         >
           <LogOut size={16} />

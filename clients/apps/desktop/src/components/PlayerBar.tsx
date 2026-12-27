@@ -51,7 +51,6 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
   const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
 
-  // Sync audio source when resolvedAudioUrl changes
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) {
@@ -74,7 +73,6 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
     }
   }, [resolvedAudioUrl]);
 
-  // Sync play / pause state
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !resolvedAudioUrl) {
@@ -89,7 +87,6 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
     }
   }, [isPlaying, resolvedAudioUrl]);
 
-  // Sync volume & mute
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) {
@@ -129,6 +126,8 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
   };
 
   const maxDuration = Math.max(durationMs, currentTrack?.durationMs ?? 0, 1);
+  const progressPct = Math.min(100, Math.max(0, (positionMs / maxDuration) * 100));
+  const volumePct = isMuted ? 0 : Math.round(volume * 100);
 
   return (
     <footer className="player-bar">
@@ -155,23 +154,23 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
       {/* Left: Now Playing */}
       <div className="player-now">
         {currentTrack?.coverUrl ? (
-          <img className="track-cover" src={currentTrack.coverUrl} alt={currentTrack.title} />
+          <img className="player-cover" src={currentTrack.coverUrl} alt={currentTrack.title} />
         ) : (
-          <div className="track-cover">
-            <Music size={18} />
+          <div className="player-cover">
+            <Music size={20} />
           </div>
         )}
-        <div className="track-meta">
-          <div className="track-title">
+        <div className="track-meta" style={{ flex: 1 }}>
+          <div className="track-title" style={{ fontSize: 13 }}>
             {currentTrack ? currentTrack.title : 'Nic nie jest odtwarzane'}
           </div>
-          <div className="track-artist">
+          <div className="track-artist" style={{ fontSize: 12 }}>
             {error ? (
-              <span style={{ color: '#fda4af' }}>{error}</span>
+              <span style={{ color: '#e5645a' }}>{error}</span>
             ) : currentTrack ? (
               currentTrack.artist
             ) : (
-              'Wybierz utwór z wyszukiwarki lub playlisty'
+              'Wybierz utwór z biblioteki'
             )}
           </div>
         </div>
@@ -179,15 +178,19 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
           <button
             type="button"
             className={`icon-btn ${currentTrack.liked ? 'liked' : ''}`}
-            title={currentTrack.liked ? 'Usuń z polubionych' : 'Polub'}
+            title={currentTrack.liked ? 'Usuń z ulubionych' : 'Dodaj do ulubionych'}
             onClick={() => void onToggleLike(currentTrack)}
           >
-            <Heart size={16} fill={currentTrack.liked ? 'currentColor' : 'none'} />
+            <Heart
+              size={16}
+              fill={currentTrack.liked ? '#FF6A3D' : 'none'}
+              stroke="#FF6A3D"
+            />
           </button>
         )}
       </div>
 
-      {/* Center: Playback Controls + Seek */}
+      {/* Center: Playback Controls + Progress */}
       <div className="player-controls-col">
         <div className="player-buttons">
           <button
@@ -203,11 +206,12 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
           <button
             type="button"
             className="icon-btn"
+            style={{ color: '#F2F0EA' }}
             title="Poprzedni"
             onClick={handlePreviousClick}
             disabled={!currentTrack}
           >
-            <SkipBack size={18} />
+            <SkipBack size={18} fill="currentColor" />
           </button>
 
           <button
@@ -218,22 +222,23 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
             disabled={!currentTrack || isLoadingTrack}
           >
             {isLoadingTrack ? (
-              <Loader2 size={18} />
+              <Loader2 size={16} />
             ) : isPlaying ? (
-              <Pause size={18} />
+              <Pause size={16} fill="currentColor" />
             ) : (
-              <Play size={18} />
+              <Play size={16} fill="currentColor" style={{ marginLeft: 2 }} />
             )}
           </button>
 
           <button
             type="button"
             className="icon-btn"
+            style={{ color: '#F2F0EA' }}
             title="Następny"
             onClick={() => void nextTrack(true)}
             disabled={!currentTrack}
           >
-            <SkipForward size={18} />
+            <SkipForward size={18} fill="currentColor" />
           </button>
 
           <button
@@ -251,48 +256,40 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
           <span className="time-label" style={{ textAlign: 'right' }}>
             {formatDurationMs(positionMs)}
           </span>
-          <input
-            className="range-slider"
-            type="range"
-            min={0}
-            max={maxDuration}
-            value={Math.min(positionMs, maxDuration)}
-            disabled={!currentTrack || isLoadingTrack}
-            onChange={(e) => handleSeek(Number(e.target.value))}
-          />
-          <span className="time-label">{formatDurationMs(durationMs || currentTrack?.durationMs)}</span>
+          <div className="progress-track-wrap">
+            <div className="progress-track-bg">
+              <div className="progress-track-fill" style={{ width: `${progressPct}%` }} />
+            </div>
+            <input
+              className="range-overlay"
+              type="range"
+              min={0}
+              max={maxDuration}
+              value={Math.min(positionMs, maxDuration)}
+              disabled={!currentTrack || isLoadingTrack}
+              onChange={(e) => handleSeek(Number(e.target.value))}
+            />
+          </div>
+          <span className="time-label">
+            {formatDurationMs(durationMs || currentTrack?.durationMs)}
+          </span>
         </div>
       </div>
 
-      {/* Right: Playback Mode + Volume + Queue */}
+      {/* Right: Queue + Mode + Volume */}
       <div className="player-right">
         {playback && (
           <span
             className={`badge ${playback.mode === 'PRESIGNED_URL' ? 'badge-cached' : 'badge-soundcloud'}`}
             title={
               playback.mode === 'PRESIGNED_URL'
-                ? 'Bezpośredni odczyt z Cloudflare R2 / MinIO (Presigned URL)'
-                : 'Streaming w locie przez Spring Boot / FastAPI + cache w tle'
+                ? 'Bezpośredni odczyt z R2 / MinIO'
+                : 'Streaming na żywo przez Spring Boot / FastAPI'
             }
           >
-            {playback.mode === 'PRESIGNED_URL' ? 'R2 Direct' : 'Live Stream'}
+            {playback.mode === 'PRESIGNED_URL' ? 'R2' : 'Stream'}
           </span>
         )}
-
-        <div className="volume-wrap">
-          <button type="button" className="icon-btn" title="Wycisz" onClick={toggleMute}>
-            {isMuted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-          </button>
-          <input
-            className="range-slider"
-            type="range"
-            min={0}
-            max={1}
-            step={0.02}
-            value={isMuted ? 0 : volume}
-            onChange={(e) => setVolume(Number(e.target.value))}
-          />
-        </div>
 
         <button
           type="button"
@@ -302,6 +299,26 @@ export function PlayerBar({ queueOpen, onToggleQueue, onToggleLike }: PlayerBarP
         >
           <ListMusic size={17} />
         </button>
+
+        <div className="volume-wrap">
+          <button type="button" className="icon-btn" title="Wycisz" onClick={toggleMute}>
+            {isMuted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </button>
+          <div className="progress-track-wrap volume-slider-box">
+            <div className="progress-track-bg">
+              <div className="progress-track-fill volume" style={{ width: `${volumePct}%` }} />
+            </div>
+            <input
+              className="range-overlay"
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={isMuted ? 0 : volume}
+              onChange={(e) => setVolume(Number(e.target.value))}
+            />
+          </div>
+        </div>
       </div>
     </footer>
   );
