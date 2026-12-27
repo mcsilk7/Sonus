@@ -1,5 +1,8 @@
 package com.sonus.core.client;
 
+import com.sonus.core.client.dto.FastApiAutoplayRecommendationsResponseDto;
+import com.sonus.core.client.dto.FastApiAutoplayRequestDto;
+import com.sonus.core.client.dto.FastApiHomeRecommendationsResponseDto;
 import com.sonus.core.client.dto.FastApiPresignResponseDto;
 import com.sonus.core.client.dto.FastApiSearchResponseDto;
 import com.sonus.core.config.MediaClientConfig;
@@ -18,6 +21,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -132,6 +136,56 @@ public class MediaEngineClient {
             throw new UpstreamServiceException("Interrupted while streaming audio from media engine", ex);
         } catch (IOException ex) {
             throw new UpstreamServiceException("Failed to open audio stream from media engine", ex);
+        }
+    }
+
+    public FastApiHomeRecommendationsResponseDto getHomeRecommendations(UUID userId, int limit) {
+        try {
+            FastApiHomeRecommendationsResponseDto response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/internal/recommendations/home")
+                            .queryParam("user_id", userId)
+                            .queryParam("limit", limit)
+                            .build())
+                    .retrieve()
+                    .body(FastApiHomeRecommendationsResponseDto.class);
+
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty home recommendations response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw new UpstreamServiceException(
+                    "Media engine home recommendations failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine recommendation service is unreachable", ex);
+        }
+    }
+
+    public FastApiAutoplayRecommendationsResponseDto getAutoplayRecommendations(
+            FastApiAutoplayRequestDto request
+    ) {
+        try {
+            FastApiAutoplayRecommendationsResponseDto response = restClient.post()
+                    .uri("/internal/recommendations/autoplay")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(request)
+                    .retrieve()
+                    .body(FastApiAutoplayRecommendationsResponseDto.class);
+
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty autoplay response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw new UpstreamServiceException(
+                    "Media engine autoplay failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine autoplay service is unreachable", ex);
         }
     }
 }

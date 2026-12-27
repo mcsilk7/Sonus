@@ -391,6 +391,126 @@
           }
         }
       ]
+    },
+    {
+      "name": "04. Internal Recommendations (v1.1)",
+      "item": [
+        {
+          "name": "Internal Home Recommendations (Hybrid 70/20/10 + Cold Start)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns valid HomeRecommendationsResponse', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.userId).to.eql(pm.environment.get('userId'));",
+                  "    pm.expect(body.coldStart).to.be.a('boolean');",
+                  "    pm.expect(body.items).to.be.an('array');",
+                  "    body.items.forEach(item => {",
+                  "        pm.expect(item.trackId).to.be.a('string').and.not.empty;",
+                  "        pm.expect(item.sourceProvider).to.be.oneOf(['YOUTUBE', 'SOUNDCLOUD', 'LOCAL']);",
+                  "        pm.expect(item.score).to.be.a('number');",
+                  "        pm.expect(item.reason).to.be.a('string').and.not.empty;",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+            ],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/recommendations/home?user_id={{userId}}&limit=15",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "recommendations", "home"],
+              "query": [
+                { "key": "user_id", "value": "{{userId}}" },
+                { "key": "limit", "value": "15" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Internal Autoplay Recommendations (Session-based)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns session-based autoplay items', function () {",
+                  "    const body = pm.response.json();",
+                  "    const seedId = pm.environment.get('trackId') || pm.environment.get('searchTrackId');",
+                  "    pm.expect(body.seedTrackIds).to.be.an('array');",
+                  "    pm.expect(body.items).to.be.an('array');",
+                  "    body.items.forEach(item => {",
+                  "        pm.expect(item.trackId).to.not.eql(seedId);",
+                  "        pm.expect(item.score).to.be.a('number');",
+                  "        pm.expect(item.reason).to.be.a('string').and.not.empty;",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackIds\": [\"{{trackId}}\"],\n  \"userId\": \"{{userId}}\",\n  \"limit\": 5\n}"
+            },
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/recommendations/autoplay",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "recommendations", "autoplay"]
+            }
+          }
+        },
+        {
+          "name": "Internal Recommendations Missing API Key (Negative -> 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized without X-Internal-Api-Key', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/recommendations/home?user_id={{userId}}&limit=5",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "recommendations", "home"],
+              "query": [
+                { "key": "user_id", "value": "{{userId}}" },
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          }
+        }
+      ]
     }
   ]
 }

@@ -1298,6 +1298,130 @@
           }
         }
       ]
+    },
+    {
+      "name": "08. Recommendations & Autoplay (v1.1)",
+      "item": [
+        {
+          "name": "Get Home Recommendations (Dla Ciebie)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Returns coldStart flag and items array', function () {",
+                  "    pm.expect(body.coldStart).to.be.a('boolean');",
+                  "    pm.expect(body.items).to.be.an('array');",
+                  "});",
+                  "pm.test('Each recommended track is enriched with isLiked and unified TrackResponse', function () {",
+                  "    body.items.forEach(item => {",
+                  "        pm.expect(item.track).to.be.an('object');",
+                  "        pm.expect(item.track.id).to.be.a('string').and.not.empty;",
+                  "        pm.expect(item.track.title).to.be.a('string').and.not.empty;",
+                  "        pm.expect(item.track.artist).to.be.a('string').and.not.empty;",
+                  "        pm.expect(item.isLiked).to.be.a('boolean');",
+                  "        pm.expect(item.track.liked).to.eql(item.isLiked);",
+                  "        pm.expect(item.score).to.be.a('number');",
+                  "        pm.expect(item.reason).to.be.a('string').and.not.empty;",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recommendations/home?limit=15",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recommendations", "home"],
+              "query": [
+                { "key": "limit", "value": "15" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Autoplay Recommendations (Session-based)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "const seedId = pm.environment.get('trackId');",
+                  "pm.test('Returns seedTrackIds and recommended items excluding seed', function () {",
+                  "    pm.expect(body.seedTrackIds).to.be.an('array').and.include(seedId);",
+                  "    pm.expect(body.items).to.be.an('array');",
+                  "    body.items.forEach(item => {",
+                  "        pm.expect(item.track.id).to.not.eql(seedId);",
+                  "        pm.expect(item.isLiked).to.be.a('boolean');",
+                  "        pm.expect(item.track.liked).to.eql(item.isLiked);",
+                  "        pm.expect(item.reason).to.be.a('string').and.not.empty;",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackIds\": [\"{{trackId}}\"],\n  \"excludeTrackIds\": [\"{{secondTrackId}}\"],\n  \"limit\": 5\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recommendations/autoplay",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recommendations", "autoplay"]
+            }
+          }
+        },
+        {
+          "name": "Autoplay Validation Error - Empty trackIds (Negative -> 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackIds\": [],\n  \"limit\": 5\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/recommendations/autoplay",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "recommendations", "autoplay"]
+            }
+          }
+        }
+      ]
     }
   ]
 }
