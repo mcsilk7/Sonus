@@ -37,12 +37,14 @@ import {
   MicIcon,
   PauseIcon,
   PlayIcon,
+  PlaylistAddIcon,
 } from '../components/PlaybackIcons';
 
 interface PlayerScreenProps {
   onClose: () => void;
   onOpenDevices: () => void;
   onToggleLike: (track: Track) => Promise<void>;
+  onAddToPlaylist?: (track: Track) => void;
   onOpenArtist?: (browseId: string) => void;
 }
 
@@ -50,6 +52,7 @@ export function PlayerScreen({
   onClose,
   onOpenDevices,
   onToggleLike,
+  onAddToPlaylist,
   onOpenArtist,
 }: PlayerScreenProps): React.JSX.Element {
   const localCurrentTrack = useMobilePlayerStore((s) => s.currentTrack);
@@ -536,6 +539,14 @@ export function PlayerScreen({
                   </Text>
                 )}
               </TouchableOpacity>
+              {!isEffectiveOffline && onAddToPlaylist ? (
+                <TouchableOpacity
+                  style={styles.iconBtn}
+                  onPress={() => onAddToPlaylist(currentTrack)}
+                >
+                  <PlaylistAddIcon size={19} color={colors.textSecondary} />
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity
                 style={styles.iconBtn}
                 disabled={isEffectiveOffline}

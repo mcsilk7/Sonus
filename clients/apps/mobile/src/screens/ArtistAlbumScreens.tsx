@@ -18,6 +18,7 @@ import {
   type Track,
 } from '@sonus/shared';
 import { HeartIcon } from '../components/HeartIcon';
+import { PlaylistAddIcon } from '../components/PlaybackIcons';
 import { playQueueSmart } from '../connect/connectManager';
 import {
   mobileApiClient,
@@ -32,6 +33,7 @@ interface ArtistScreenProps {
   onOpenArtist: (browseId: string) => void;
   onOpenAlbum: (browseId: string) => void;
   onToggleLike: (track: Track) => Promise<void>;
+  onAddToPlaylist?: (track: Track) => void;
   onArtistSavedChange?: () => Promise<void>;
 }
 
@@ -41,6 +43,7 @@ export function ArtistScreen({
   onOpenArtist,
   onOpenAlbum,
   onToggleLike,
+  onAddToPlaylist,
   onArtistSavedChange,
 }: ArtistScreenProps): React.JSX.Element {
   const [artist, setArtist] = useState<ArtistDetailResponse | null>(null);
@@ -248,6 +251,14 @@ export function ArtistScreen({
                             : '↓'}
                       </Text>
                     </TouchableOpacity>
+                    {onAddToPlaylist ? (
+                      <TouchableOpacity
+                        style={styles.tapBtn}
+                        onPress={() => onAddToPlaylist(track)}
+                      >
+                        <PlaylistAddIcon size={15} color={colors.textSecondary} />
+                      </TouchableOpacity>
+                    ) : null}
                     <TouchableOpacity
                       style={styles.tapBtn}
                       onPress={() => void onToggleLike(track)}
@@ -361,6 +372,7 @@ interface AlbumScreenProps {
   onBack: () => void;
   onOpenArtist: (browseId: string) => void;
   onToggleLike: (track: Track) => Promise<void>;
+  onAddToPlaylist?: (track: Track) => void;
   onAlbumSavedChange?: () => Promise<void>;
 }
 
@@ -369,6 +381,7 @@ export function AlbumScreen({
   onBack,
   onOpenArtist,
   onToggleLike,
+  onAddToPlaylist,
   onAlbumSavedChange,
 }: AlbumScreenProps): React.JSX.Element {
   const [album, setAlbum] = useState<AlbumDetailResponse | null>(null);
@@ -553,6 +566,14 @@ export function AlbumScreen({
                           : '↓'}
                     </Text>
                   </TouchableOpacity>
+                  {onAddToPlaylist ? (
+                    <TouchableOpacity
+                      style={styles.tapBtn}
+                      onPress={() => onAddToPlaylist(track)}
+                    >
+                      <PlaylistAddIcon size={15} color={colors.textSecondary} />
+                    </TouchableOpacity>
+                  ) : null}
                   <TouchableOpacity
                     style={styles.tapBtn}
                     onPress={() => void onToggleLike(track)}
@@ -577,6 +598,7 @@ interface ExplorePlaylistScreenProps {
   onOpenArtist: (browseId: string) => void;
   onOpenAlbum: (browseId: string) => void;
   onToggleLike: (track: Track) => Promise<void>;
+  onAddToPlaylist?: (track: Track) => void;
   onPlaylistSaved: () => Promise<void>;
 }
 
@@ -587,6 +609,7 @@ export function ExplorePlaylistScreen({
   onOpenArtist,
   onOpenAlbum,
   onToggleLike,
+  onAddToPlaylist,
   onPlaylistSaved,
 }: ExplorePlaylistScreenProps): React.JSX.Element {
   const [detail, setDetail] = useState<ExplorePlaylistDetailResponse | null>(null);
@@ -779,6 +802,14 @@ export function ExplorePlaylistScreen({
                           : '↓'}
                     </Text>
                   </TouchableOpacity>
+                  {onAddToPlaylist ? (
+                    <TouchableOpacity
+                      style={styles.tapBtn}
+                      onPress={() => onAddToPlaylist(track)}
+                    >
+                      <PlaylistAddIcon size={15} color={colors.textSecondary} />
+                    </TouchableOpacity>
+                  ) : null}
                   <TouchableOpacity
                     style={styles.tapBtn}
                     onPress={() => void onToggleLike(track)}

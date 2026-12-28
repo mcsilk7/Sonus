@@ -250,4 +250,93 @@ export function UserProfileIcon({
   );
 }
 
+/**
+ * Crisp minimalist ListPlus / Add-to-playlist icon in pure React Native.
+ */
+export function PlaylistAddIcon({
+  size = 17,
+  color = '#C7C3D1',
+}: PlaybackIconProps): React.JSX.Element {
+  const stroke = Math.max(1.5, Math.round((size / 11) * 10) / 10);
+  const plusSize = Math.round(size * 0.42);
+
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        position: 'relative',
+      }}
+    >
+      {/* Top 2 lines */}
+      <View
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: size * 0.16,
+          width: size * 0.72,
+          height: stroke,
+          borderRadius: stroke / 2,
+          backgroundColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: size * 0.46,
+          width: size * 0.72,
+          height: stroke,
+          borderRadius: stroke / 2,
+          backgroundColor: color,
+        }}
+      />
+      {/* Short bottom line */}
+      <View
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: size * 0.76,
+          width: size * 0.42,
+          height: stroke,
+          borderRadius: stroke / 2,
+          backgroundColor: color,
+        }}
+      />
+      {/* Plus sign in bottom-right */}
+      <View
+        style={{
+          position: 'absolute',
+          right: 0,
+          bottom: size * 0.04,
+          width: plusSize,
+          height: plusSize,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            position: 'absolute',
+            width: plusSize,
+            height: stroke,
+            borderRadius: stroke / 2,
+            backgroundColor: color,
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            width: stroke,
+            height: plusSize,
+            borderRadius: stroke / 2,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+
 

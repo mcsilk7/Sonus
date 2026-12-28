@@ -52,7 +52,13 @@ import {
 } from './player/trackPlayerService';
 import { HeartIcon } from './components/HeartIcon';
 import { MonitorSpeakerIcon } from './components/MonitorSpeakerIcon';
-import { PauseIcon, PlayIcon, UserProfileIcon } from './components/PlaybackIcons';
+import {
+  PauseIcon,
+  PlayIcon,
+  PlaylistAddIcon,
+  UserProfileIcon,
+} from './components/PlaybackIcons';
+import { AddToPlaylistModal } from './screens/AddToPlaylistModal';
 import { AlbumScreen, ArtistScreen, ExplorePlaylistScreen } from './screens/ArtistAlbumScreens';
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
@@ -116,6 +122,7 @@ export function App(): React.JSX.Element {
   const [tab, setTab] = useState<MainTab>('start');
   const [overlay, setOverlay] = useState<OverlayScreen>('none');
   const [devicesModalVisible, setDevicesModalVisible] = useState(false);
+  const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
   const [activeCollection, setActiveCollection] = useState<MobileCollection | null>(null);
   const [activeBrowseId, setActiveBrowseId] = useState<string | null>(null);
   const [activeBrowseTitle, setActiveBrowseTitle] = useState<string | undefined>(undefined);
@@ -482,6 +489,16 @@ export function App(): React.JSX.Element {
     );
   }
 
+  const addToPlaylistModal = (
+    <AddToPlaylistModal
+      visible={Boolean(playlistTargetTrack)}
+      track={playlistTargetTrack}
+      playlists={playlists}
+      onClose={() => setPlaylistTargetTrack(null)}
+      onPlaylistMutated={loadUserLibrary}
+    />
+  );
+
   if (overlay === 'player') {
     return (
       <>
@@ -495,6 +512,7 @@ export function App(): React.JSX.Element {
           }}
           onOpenDevices={() => setDevicesModalVisible(true)}
           onToggleLike={handleToggleLike}
+          onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
           onOpenArtist={(browseId) => {
             setActiveBrowseId(browseId);
             setOverlay('artist');
@@ -506,6 +524,7 @@ export function App(): React.JSX.Element {
           userId={user.id}
           onClose={() => setDevicesModalVisible(false)}
         />
+        {addToPlaylistModal}
       </>
     );
   }
@@ -526,8 +545,10 @@ export function App(): React.JSX.Element {
             setOverlay('album');
           }}
           onToggleLike={handleToggleLike}
+          onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
           onArtistSavedChange={loadUserLibrary}
         />
+        {addToPlaylistModal}
       </>
     );
   }
@@ -544,8 +565,10 @@ export function App(): React.JSX.Element {
             setOverlay('artist');
           }}
           onToggleLike={handleToggleLike}
+          onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
           onAlbumSavedChange={loadUserLibrary}
         />
+        {addToPlaylistModal}
       </>
     );
   }
@@ -567,8 +590,10 @@ export function App(): React.JSX.Element {
             setOverlay('album');
           }}
           onToggleLike={handleToggleLike}
+          onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
           onPlaylistSaved={loadUserLibrary}
         />
+        {addToPlaylistModal}
       </>
     );
   }
@@ -628,8 +653,10 @@ export function App(): React.JSX.Element {
             setActiveCollection(null);
           }}
           onToggleLike={handleToggleLike}
+          onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
           onDeletePlaylist={handleDeletePlaylist}
         />
+        {addToPlaylistModal}
       </>
     );
   }
@@ -908,6 +935,14 @@ export function App(): React.JSX.Element {
                               : '↓'}
                         </Text>
                       </TouchableOpacity>
+                      {!isEffectiveOffline ? (
+                        <TouchableOpacity
+                          style={styles.likeTap}
+                          onPress={() => setPlaylistTargetTrack(item.track)}
+                        >
+                          <PlaylistAddIcon size={15} color={colors.textSecondary} />
+                        </TouchableOpacity>
+                      ) : null}
                       <TouchableOpacity
                         style={styles.likeTap}
                         disabled={isEffectiveOffline}
@@ -947,6 +982,7 @@ export function App(): React.JSX.Element {
               setOverlay('detail');
             }}
             onToggleLike={handleToggleLike}
+            onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
           />
         ) : null}
 
@@ -1134,6 +1170,14 @@ export function App(): React.JSX.Element {
                               : '↓'}
                         </Text>
                       </TouchableOpacity>
+                      {!isEffectiveOffline ? (
+                        <TouchableOpacity
+                          style={styles.likeTap}
+                          onPress={() => setPlaylistTargetTrack(item)}
+                        >
+                          <PlaylistAddIcon size={15} color={colors.textSecondary} />
+                        </TouchableOpacity>
+                      ) : null}
                       <TouchableOpacity
                         style={styles.likeTap}
                         disabled={isEffectiveOffline}
@@ -1539,6 +1583,7 @@ export function App(): React.JSX.Element {
         userId={user.id}
         onClose={() => setDevicesModalVisible(false)}
       />
+      {addToPlaylistModal}
 
       {/* Bottom Tab Bar (matching boards 01, 04, 06) */}
       <View style={styles.bottomNav}>

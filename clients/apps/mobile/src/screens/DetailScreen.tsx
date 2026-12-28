@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { formatDurationMs, type PlaylistDetail, type Track } from '@sonus/shared';
 import { HeartIcon } from '../components/HeartIcon';
-import { PlayIcon } from '../components/PlaybackIcons';
+import { PlayIcon, PlaylistAddIcon } from '../components/PlaybackIcons';
 import { playQueueSmart, useMobileConnectStore } from '../connect/connectManager';
 import { useMobileOfflineStore, useMobilePlayerStore } from '../lib/sonus';
 import { colors } from '../theme';
@@ -29,6 +29,7 @@ interface DetailScreenProps {
   collection: MobileCollection;
   onBack: () => void;
   onToggleLike: (track: Track) => Promise<void>;
+  onAddToPlaylist?: (track: Track) => void;
   onDeletePlaylist?: (playlistId: string) => Promise<void>;
 }
 
@@ -36,6 +37,7 @@ export function DetailScreen({
   collection,
   onBack,
   onToggleLike,
+  onAddToPlaylist,
   onDeletePlaylist,
 }: DetailScreenProps): React.JSX.Element {
   const localCurrentTrack = useMobilePlayerStore((s) => s.currentTrack);
@@ -271,6 +273,15 @@ export function DetailScreen({
                   <Text style={styles.dlIcon}>↓</Text>
                 )}
               </TouchableOpacity>
+
+              {!isEffectiveOffline && onAddToPlaylist ? (
+                <TouchableOpacity
+                  style={styles.likeTap}
+                  onPress={() => onAddToPlaylist(item)}
+                >
+                  <PlaylistAddIcon size={16} color={colors.textSecondary} />
+                </TouchableOpacity>
+              ) : null}
 
               <TouchableOpacity
                 style={styles.likeTap}

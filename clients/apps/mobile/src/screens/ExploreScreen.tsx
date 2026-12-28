@@ -20,7 +20,7 @@ import {
   type Track,
 } from '@sonus/shared';
 import { HeartIcon } from '../components/HeartIcon';
-import { PlayIcon } from '../components/PlaybackIcons';
+import { PlayIcon, PlaylistAddIcon } from '../components/PlaybackIcons';
 import { playQueueSmart } from '../connect/connectManager';
 import { mobileApiClient, useMobileOfflineStore } from '../lib/sonus';
 import { colors } from '../theme';
@@ -32,6 +32,7 @@ interface ExploreScreenProps {
   onOpenExplorePlaylist: (playlistId: string, titleHint?: string) => void;
   onOpenCollection: (collection: MobileCollection) => void;
   onToggleLike: (track: Track) => Promise<void>;
+  onAddToPlaylist?: (track: Track) => void;
 }
 
 export function ExploreScreen({
@@ -39,6 +40,7 @@ export function ExploreScreen({
   onOpenAlbum,
   onOpenExplorePlaylist,
   onToggleLike,
+  onAddToPlaylist,
 }: ExploreScreenProps): React.JSX.Element {
   const [country, setCountry] = useState<'PL' | 'ZZ'>('PL');
   const [charts, setCharts] = useState<ExploreChartsResponse | null>(null);
@@ -292,6 +294,11 @@ export function ExploreScreen({
                   ) : null}
                 </View>
               </View>
+              {onAddToPlaylist ? (
+                <TouchableOpacity style={styles.tapBtn} onPress={() => onAddToPlaylist(track)}>
+                  <PlaylistAddIcon size={15} color={colors.textSecondary} />
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity style={styles.tapBtn} onPress={() => void onToggleLike(track)}>
                 <HeartIcon filled={Boolean(track.liked)} size={16} />
               </TouchableOpacity>

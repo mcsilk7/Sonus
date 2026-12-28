@@ -6,11 +6,44 @@ import TrackPlayer, {
   type Track as RNTrack,
 } from 'react-native-track-player';
 import type { Track } from '@sonus/shared';
-import { mobileOfflineStore, mobilePlayerStore } from '../lib/sonus';
+import { mobileApiClient, mobileOfflineStore, mobilePlayerStore } from '../lib/sonus';
 
 let playerInitialized = false;
 let loadGeneration = 0;
 let activeLoadCount = 0;
+
+/**
+ * Rewrites loopback URLs (e.g. `http://localhost:9000/...` from dev MinIO)
+ * to the reachable LAN host of `mobileApiClient` when running over Wi-Fi,
+ * preserving the original `Host` header for AWS SigV4 signature verification.
+ */
+function adaptUrlForMobileNetwork(rawUrl: string): {
+  url: string;
+  headers?: Record<string, string>;
+} {
+  if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
+    return { url: rawUrl };
+  }
+  const urlMatch = rawUrl.match(/^(https?:\/\/)(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i);
+  if (!urlMatch) {
+    return { url: rawUrl };
+  }
+  const apiBase = mobileApiClient.getBaseUrl();
+  const apiMatch = apiBase.match(/^https?:\/\/([^/:]+)/i);
+  const apiHost = apiMatch?.[1];
+  if (!apiHost || apiHost === 'localhost' || apiHost === '127.0.0.1') {
+    return { url: rawUrl };
+  }
+
+  const scheme = urlMatch[1];
+  const origHost = urlMatch[2];
+  const port = urlMatch[3] ?? '';
+  const rest = urlMatch[4] ?? '';
+  return {
+    url: `${scheme}${apiHost}${port}${rest}`,
+    headers: { Host: `${origHost}${port}` },
+  };
+}
 
 export function isNativeTrackLoading(): boolean {
   return activeLoadCount > 0;
@@ -99,9 +132,14 @@ export async function loadAndPlayNativeTrack(
       return;
     }
 
+    const adapted = localUri ? { url: localUri } : adaptUrlForMobileNetwork(audioUrl);
+    const playbackMime = mobilePlayerStore.getState().playback?.mimeType ?? undefined;
+
     const rnTrack: RNTrack = {
       id: track.id,
-      url: localUri ?? audioUrl,
+      url: adapted.url,
+      headers: adapted.headers,
+      contentType: playbackMime,
       title: track.title,
       artist: track.artist,
       album: track.album ?? undefined,
