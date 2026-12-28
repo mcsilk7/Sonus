@@ -9,12 +9,14 @@ from fastapi import FastAPI, Request
 
 from app.adapters import LocalAdapter, SoundCloudAdapter, YouTubeAdapter
 from app.api.internal import router as internal_router
+from app.api.metadata import router as metadata_router
 from app.api.recommendations import router as recommendations_router
 from app.core.config import get_settings
 from app.core.db import Database
 from app.core.redis_client import RedisCache
 from app.models.schemas import SourceProvider
 from app.services.media_service import MediaService
+from app.services.metadata_service import MetadataService
 from app.services.recommendation_service import RecommendationService
 from app.services.storage import StorageService
 
@@ -63,6 +65,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db=db,
         youtube_adapter=youtube_adapter,
     )
+    metadata_service = MetadataService(
+        settings=settings,
+        redis_cache=redis_cache,
+        youtube_adapter=youtube_adapter,
+    )
 
     app.state.db = db
     app.state.redis_cache = redis_cache
@@ -70,6 +77,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.http_client = http_client
     app.state.media_service = media_service
     app.state.recommendation_service = recommendation_service
+    app.state.metadata_service = metadata_service
 
     logger.info("Sonus Media & AI FastAPI service started (env=%s)", settings.app_env)
     try:
@@ -103,6 +111,7 @@ def create_app() -> FastAPI:
 
     app.include_router(internal_router)
     app.include_router(recommendations_router)
+    app.include_router(metadata_router)
     return app
 
 

@@ -157,9 +157,18 @@ class YouTubeAdapter(MediaProviderAdapter):
         artists = item.get("artists") or []
         artist_names = [a.get("name", "").strip() for a in artists if isinstance(a, dict) and a.get("name")]
         artist = ", ".join(artist_names) if artist_names else "Unknown Artist"
+        artist_browse_id = next(
+            (str(a["id"]).strip() for a in artists if isinstance(a, dict) and a.get("id")),
+            None,
+        )
 
         album_obj = item.get("album")
         album = album_obj.get("name") if isinstance(album_obj, dict) else None
+        album_browse_id = (
+            str(album_obj["id"]).strip()
+            if isinstance(album_obj, dict) and album_obj.get("id")
+            else None
+        )
 
         duration_raw = (
             item.get("duration_seconds")
@@ -176,7 +185,9 @@ class YouTubeAdapter(MediaProviderAdapter):
             externalId=str(video_id),
             title=str(title).strip(),
             artist=artist,
+            artistBrowseId=artist_browse_id,
             album=str(album).strip() if album else None,
+            albumBrowseId=album_browse_id,
             durationMs=duration_ms,
             coverUrl=cover_url,
             sourceUrl=f"https://www.youtube.com/watch?v={video_id}",
@@ -197,9 +208,18 @@ class YouTubeAdapter(MediaProviderAdapter):
             artists = item.get("artists") or []
             artist_names = [a.get("name", "").strip() for a in artists if a.get("name")]
             artist = ", ".join(artist_names) if artist_names else "Unknown Artist"
+            artist_browse_id = next(
+                (str(a["id"]).strip() for a in artists if isinstance(a, dict) and a.get("id")),
+                None,
+            )
 
             album_obj = item.get("album")
             album = album_obj.get("name") if isinstance(album_obj, dict) else None
+            album_browse_id = (
+                str(album_obj["id"]).strip()
+                if isinstance(album_obj, dict) and album_obj.get("id")
+                else None
+            )
 
             duration_ms = parse_duration_ms(
                 item.get("duration_seconds")
@@ -214,7 +234,9 @@ class YouTubeAdapter(MediaProviderAdapter):
                     externalId=str(video_id),
                     title=str(title).strip(),
                     artist=artist,
+                    artistBrowseId=artist_browse_id,
                     album=str(album).strip() if album else None,
+                    albumBrowseId=album_browse_id,
                     durationMs=duration_ms,
                     coverUrl=cover_url,
                     sourceUrl=f"https://www.youtube.com/watch?v={video_id}",
@@ -287,6 +309,71 @@ class YouTubeAdapter(MediaProviderAdapter):
             contentLength=content_length,
             httpHeaders=headers,
         )
+
+    # -------------------------------------------------------------------------
+    # Rich Metadata & Explore helpers (v1.4)
+    # -------------------------------------------------------------------------
+
+    async def fetch_lyrics_raw(self, external_id: str) -> dict[str, Any] | None:
+        return await asyncio.to_thread(self._fetch_lyrics_sync, external_id)
+
+    async def find_video_id_by_query(self, query: str) -> str | None:
+        return await asyncio.to_thread(self._find_video_id_sync, query)
+
+    async def get_search_suggestions(self, query: str) -> list[str]:
+        return await asyncio.to_thread(self._get_search_suggestions_sync, query)
+
+    async def get_artist_raw(self, browse_id: str) -> dict[str, Any]:
+        return await asyncio.to_thread(self._ytmusic.get_artist, browse_id)
+
+    async def get_album_raw(self, browse_id: str) -> dict[str, Any]:
+        return await asyncio.to_thread(self._ytmusic.get_album, browse_id)
+
+    async def get_charts_raw(self, country: str = "PL") -> dict[str, Any]:
+        return await asyncio.to_thread(self._ytmusic.get_charts, country)
+
+    async def get_mood_categories_raw(self) -> dict[str, Any]:
+        return await asyncio.to_thread(self._ytmusic.get_mood_categories)
+
+    async def get_mood_playlists_raw(self, params: str) -> list[dict[str, Any]]:
+        result = await asyncio.to_thread(self._ytmusic.get_mood_playlists, params)
+        return result if isinstance(result, list) else []
+
+    async def get_playlist_raw(self, playlist_id: str, limit: int = 50) -> dict[str, Any]:
+        return await asyncio.to_thread(self._ytmusic.get_playlist, playlist_id, limit)
+
+    def _fetch_lyrics_sync(self, external_id: str) -> dict[str, Any] | None:
+        watch = self._ytmusic.get_watch_playlist(videoId=external_id, limit=1)
+        lyrics_browse_id = (watch or {}).get("lyrics")
+        if not lyrics_browse_id:
+            return None
+        try:
+            return self._ytmusic.get_lyrics(lyrics_browse_id, timestamps=True)
+        except TypeError:
+            # Older ytmusicapi versions without `timestamps` kwarg
+            return self._ytmusic.get_lyrics(lyrics_browse_id)
+
+    def _find_video_id_sync(self, query: str) -> str | None:
+        items = self._ytmusic.search(query, filter="songs", limit=3) or []
+        for item in items:
+            vid = item.get("videoId")
+            if vid:
+                return str(vid)
+        return None
+
+    def _get_search_suggestions_sync(self, query: str) -> list[str]:
+        raw = self._ytmusic.get_search_suggestions(query)
+        if not isinstance(raw, list):
+            return []
+        out: list[str] = []
+        seen: set[str] = set()
+        for entry in raw:
+            text = entry.get("text") if isinstance(entry, dict) else str(entry)
+            cleaned = (text or "").strip()
+            if cleaned and cleaned.lower() not in seen:
+                seen.add(cleaned.lower())
+                out.append(cleaned)
+        return out
 
     @staticmethod
     def _pick_best_thumbnail(thumbnails: list[dict[str, Any]] | None) -> str | None:

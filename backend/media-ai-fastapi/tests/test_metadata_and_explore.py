@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.metadata import router as metadata_router
+from app.core.config import Settings
+from app.services.metadata_service import MetadataService
+
+
+class InMemoryRedisCache:
+    """Fake async Redis cache recording exact TTLs for verification."""
+
+    def __init__(self) -> None:
+        self.store: dict[str, Any] = {}
+        self.ttls: dict[str, int] = {}
+
+    async def get_json(self, key: str) -> Any | None:
+        return self.store.get(key)
+
+    async def set_json(self, key: str, value: Any, ttl_seconds: int) -> None:
+        self.store[key] = value
+        self.ttls[key] = ttl_seconds
+
+
+def _build_test_client(service: MetadataService) -> TestClient:
+    app = FastAPI()
+    app.state.metadata_service = service
+    app.include_router(metadata_router)
+    return TestClient(app)
+
+
+def test_metadata_endpoints_require_internal_api_key() -> None:
+    settings = Settings()
+    service = MetadataService(settings, InMemoryRedisCache(), AsyncMock())  # type: ignore[arg-type]
+    client = _build_test_client(service)
+
+    for path in [
+        "/internal/tracks/dQw4w9WgXcQ/lyrics",
+        "/internal/search/suggestions?q=daft",
+        "/internal/artists/UC123",
+        "/internal/albums/MPREb_123",
+        "/internal/explore/charts?country=PL",
+        "/internal/explore/moods",
+        "/internal/explore/moods/ggMPOg1uX1JOQWZFeDByc2Jm",
+    ]:
+        resp = client.get(path)
+        assert resp.status_code == 401, f"Expected 401 for {path}"
+
+
+@pytest.mark.asyncio
+async def test_lyrics_synced_cached_for_7_days() -> None:
+    settings = Settings()
+    redis = InMemoryRedisCache()
+    yt = AsyncMock()
+    yt.fetch_lyrics_raw.return_value = {
+        "hasTimestamps": True,
+        "source": "Source: Musixmatch",
+        "lyrics": [
+            {"start_time": 1200, "end_time": 4500, "text": "Around the world"},
+            {"start_time": 4600, "end_time": 8000, "text": "Around the world"},
+        ],
+    }
+
+    service = MetadataService(settings, redis, yt)  # type: ignore[arg-type]
+    first = await service.get_lyrics("vid123")
+    second = await service.get_lyrics("vid123")
+
+    assert first.found is True
+    assert first.hasTimestamps is True
+    assert len(first.syncedLyrics) == 2
+    assert first.syncedLyrics[0].startTimeMs == 1200
+    assert first.plainLyrics == "Around the world\nAround the world"
+    assert first.source == "Source: Musixmatch"
+    assert second == first
+    assert yt.fetch_lyrics_raw.await_count == 1
+    assert redis.ttls["sonus:meta:lyrics:vid123"] == 7 * 24 * 3600
+
+
+@pytest.mark.asyncio
+async def test_lyrics_not_found_is_negative_cached_for_24h() -> None:
+    settings = Settings()
+    redis = InMemoryRedisCache()
+    yt = AsyncMock()
+    yt.fetch_lyrics_raw.return_value = None
+
+    service = MetadataService(settings, redis, yt)  # type: ignore[arg-type]
+    first = await service.get_lyrics("instrumental01")
+    second = await service.get_lyrics("instrumental01")
+
+    assert first.found is False
+    assert first.plainLyrics is None
+    assert first.syncedLyrics == []
+    assert second.found is False
+    # Must NOT query ytmusicapi a second time
+    assert yt.fetch_lyrics_raw.await_count == 1
+    assert redis.ttls["sonus:meta:lyrics:instrumental01"] == 24 * 3600
+
+
+@pytest.mark.asyncio
+async def test_search_suggestions_cached_for_1h() -> None:
+    settings = Settings()
+    redis = InMemoryRedisCache()
+    yt = AsyncMock()
+    yt.get_search_suggestions.return_value = ["daft punk", "daft punk instant crush"]
+
+    service = MetadataService(settings, redis, yt)  # type: ignore[arg-type]
+    first = await service.get_search_suggestions("Daft")
+    second = await service.get_search_suggestions("  daft ")
+
+    assert first.suggestions == ["daft punk", "daft punk instant crush"]
+    assert second.suggestions == first.suggestions
+    assert yt.get_search_suggestions.await_count == 1
+    assert all(ttl == 3600 for ttl in redis.ttls.values())
+
+
+@pytest.mark.asyncio
+async def test_artist_and_album_cached_for_24h_and_mapped_to_sonus_format() -> None:
+    settings = Settings()
+    redis = InMemoryRedisCache()
+    yt = AsyncMock()
+    yt.get_artist_raw.return_value = {
+        "name": "Daft Punk",
+        "description": "French electronic duo",
+        "subscribers": "5M",
+        "thumbnails": [{"url": "https://img/banner.jpg", "width": 1200, "height": 500}],
+        "songs": {
+            "results": [
+                {
+                    "videoId": "v1",
+                    "title": "Get Lucky",
+                    "artists": [{"name": "Daft Punk", "id": "UC_DP"}],
+                    "album": {"name": "RAM", "id": "MPREb_RAM"},
+                    "duration": "4:08",
+                    "thumbnails": [{"url": "https://img/t1.jpg", "width": 400, "height": 400}],
+                }
+            ]
+        },
+        "albums": {
+            "results": [
+                {
+                    "browseId": "MPREb_RAM",
+                    "title": "Random Access Memories",
+                    "year": "2013",
+                    "thumbnails": [{"url": "https://img/ram.jpg", "width": 544, "height": 544}],
+                }
+            ]
+        },
+        "singles": {"results": []},
+        "related": {
+            "results": [
+                {
+                    "browseId": "UC_JST",
+                    "title": "Justice",
+                    "subscribers": "1M",
+                    "thumbnails": [{"url": "https://img/jst.jpg", "width": 400, "height": 400}],
+                }
+            ]
+        },
+    }
+    yt.get_album_raw.return_value = {
+        "title": "Random Access Memories",
+        "year": "2013",
+        "artists": [{"name": "Daft Punk", "id": "UC_DP"}],
+        "thumbnails": [{"url": "https://img/ram.jpg", "width": 544, "height": 544}],
+        "tracks": [
+            {
+                "videoId": "v1",
+                "title": "Give Life Back to Music",
+                "duration_seconds": 275,
+            }
+        ],
+    }
+
+    service = MetadataService(settings, redis, yt)  # type: ignore[arg-type]
+    artist = await service.get_artist("UC_DP")
+    album = await service.get_album("MPREb_RAM")
+
+    assert artist.name == "Daft Punk"
+    assert len(artist.topSongs) == 1
+    assert artist.topSongs[0].externalId == "v1"
+    assert artist.topSongs[0].artistBrowseId == "UC_DP"
+    assert artist.topSongs[0].albumBrowseId == "MPREb_RAM"
+    assert artist.albums[0].browseId == "MPREb_RAM"
+    assert artist.relatedArtists[0].name == "Justice"
+
+    assert album.title == "Random Access Memories"
+    assert album.artist == "Daft Punk"
+    assert album.tracks[0].durationMs == 275_000
+    assert album.tracks[0].album == "Random Access Memories"
+    assert album.tracks[0].coverUrl == "https://img/ram.jpg"
+
+    assert redis.ttls["sonus:meta:artist:UC_DP"] == 24 * 3600
+    assert redis.ttls["sonus:meta:album:MPREb_RAM"] == 24 * 3600
+
+
+@pytest.mark.asyncio
+async def test_charts_and_moods_cached_for_6h() -> None:
+    settings = Settings()
+    redis = InMemoryRedisCache()
+    yt = AsyncMock()
+    yt.get_charts_raw.return_value = {
+        "songs": {
+            "items": [
+                {
+                    "videoId": "pl_hit_1",
+                    "title": "Hit PL",
+                    "artists": [{"name": "Taco Hemingway", "id": "UC_TACO"}],
+                    "rank": "1",
+                    "trend": "up",
+                    "duration": "3:15",
+                }
+            ]
+        },
+        "artists": {
+            "items": [
+                {
+                    "browseId": "UC_TACO",
+                    "title": "Taco Hemingway",
+                    "rank": "1",
+                    "trend": "neutral",
+                    "subscribers": "1.2M",
+                }
+            ]
+        },
+    }
+    yt.get_mood_categories_raw.return_value = {
+        "Moods & moments": [{"title": "Chill", "params": "p_chill"}],
+        "Genres": [{"title": "Hip-Hop", "params": "p_hiphop"}],
+    }
+    yt.get_mood_playlists_raw.return_value = [
+        {
+            "playlistId": "RDCLAK5uy_chill",
+            "title": "Polish Chill",
+            "description": "Relaxing tracks",
+            "thumbnails": [{"url": "https://img/chill.jpg", "width": 544, "height": 544}],
+        }
+    ]
+
+    service = MetadataService(settings, redis, yt)  # type: ignore[arg-type]
+    charts = await service.get_charts("pl")
+    moods = await service.get_mood_categories()
+    playlists = await service.get_mood_playlists("p_chill")
+
+    assert charts.country == "PL"
+    assert charts.songs[0].rank == "1"
+    assert charts.artists[0].browseId == "UC_TACO"
+    assert len(moods.sections) == 2
+    assert moods.sections[0].items[0].params == "p_chill"
+    assert playlists.playlists[0].playlistId == "RDCLAK5uy_chill"
+
+    assert redis.ttls["sonus:meta:charts:PL"] == 6 * 3600
+    assert redis.ttls["sonus:meta:mood_categories"] == 6 * 3600
+    assert all(ttl == 6 * 3600 for ttl in redis.ttls.values())

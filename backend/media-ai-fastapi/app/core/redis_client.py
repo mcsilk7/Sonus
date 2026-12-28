@@ -37,6 +37,19 @@ class RedisCache:
             ex=ttl_seconds,
         )
 
+    async def get_json(self, key: str) -> Any | None:
+        raw = await self._client.get(key)
+        if not raw:
+            return None
+        return json.loads(raw)
+
+    async def set_json(self, key: str, value: Any, ttl_seconds: int) -> None:
+        await self._client.set(
+            key,
+            json.dumps(value, ensure_ascii=False),
+            ex=ttl_seconds,
+        )
+
     async def acquire_cache_lock(self, track_id: UUID, ttl_seconds: int) -> bool:
         acquired = await self._client.set(
             self._lock_key(track_id),

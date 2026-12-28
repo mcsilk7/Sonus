@@ -28,7 +28,9 @@ class SearchTrackResult(BaseModel):
     externalId: str
     title: str
     artist: str
+    artistBrowseId: str | None = None
     album: str | None = None
+    albumBrowseId: str | None = None
     durationMs: int = 0
     coverUrl: str | None = None
     sourceUrl: str | None = None
@@ -92,3 +94,126 @@ class AutoplayRequest(BaseModel):
 class AutoplayRecommendationsResponse(BaseModel):
     seedTrackIds: list[UUID]
     items: list[RecommendedTrackDto] = Field(default_factory=list)
+
+
+# -----------------------------------------------------------------------------
+# Rich Metadata & Explore (v1.4)
+# -----------------------------------------------------------------------------
+
+
+class SyncedLyricLine(BaseModel):
+    startTimeMs: int
+    endTimeMs: int | None = None
+    text: str
+
+
+class LyricsResponse(BaseModel):
+    externalId: str
+    found: bool
+    hasTimestamps: bool = False
+    plainLyrics: str | None = None
+    syncedLyrics: list[SyncedLyricLine] = Field(default_factory=list)
+    source: str | None = None
+
+
+class SearchSuggestionsResponse(BaseModel):
+    query: str
+    suggestions: list[str] = Field(default_factory=list)
+
+
+class ArtistAlbumSummary(BaseModel):
+    browseId: str
+    title: str
+    year: str | None = None
+    thumbnailUrl: str | None = None
+    type: str = "ALBUM"
+
+
+class RelatedArtistSummary(BaseModel):
+    browseId: str
+    name: str
+    subscribers: str | None = None
+    thumbnailUrl: str | None = None
+
+
+class ArtistDetailResponse(BaseModel):
+    browseId: str
+    name: str
+    description: str | None = None
+    subscribers: str | None = None
+    bannerUrl: str | None = None
+    thumbnailUrl: str | None = None
+    topSongs: list[SearchTrackResult] = Field(default_factory=list)
+    albums: list[ArtistAlbumSummary] = Field(default_factory=list)
+    singles: list[ArtistAlbumSummary] = Field(default_factory=list)
+    relatedArtists: list[RelatedArtistSummary] = Field(default_factory=list)
+
+
+class AlbumDetailResponse(BaseModel):
+    browseId: str
+    title: str
+    artist: str
+    artistBrowseId: str | None = None
+    year: str | None = None
+    description: str | None = None
+    trackCount: int = 0
+    duration: str | None = None
+    coverUrl: str | None = None
+    tracks: list[SearchTrackResult] = Field(default_factory=list)
+
+
+class ChartTrackItem(SearchTrackResult):
+    rank: str | None = None
+    trend: str | None = None
+
+
+class ChartArtistSummary(BaseModel):
+    browseId: str
+    name: str
+    subscribers: str | None = None
+    rank: str | None = None
+    trend: str | None = None
+    thumbnailUrl: str | None = None
+
+
+class ExploreChartsResponse(BaseModel):
+    country: str
+    songs: list[ChartTrackItem] = Field(default_factory=list)
+    trending: list[ChartTrackItem] = Field(default_factory=list)
+    artists: list[ChartArtistSummary] = Field(default_factory=list)
+
+
+class MoodCategoryItem(BaseModel):
+    title: str
+    params: str
+
+
+class MoodCategorySection(BaseModel):
+    title: str
+    items: list[MoodCategoryItem] = Field(default_factory=list)
+
+
+class MoodCategoriesResponse(BaseModel):
+    sections: list[MoodCategorySection] = Field(default_factory=list)
+
+
+class MoodPlaylistSummary(BaseModel):
+    playlistId: str
+    title: str
+    description: str | None = None
+    author: str | None = None
+    thumbnailUrl: str | None = None
+
+
+class MoodPlaylistsResponse(BaseModel):
+    params: str
+    playlists: list[MoodPlaylistSummary] = Field(default_factory=list)
+
+
+class ExplorePlaylistDetailResponse(BaseModel):
+    playlistId: str
+    title: str
+    description: str | None = None
+    author: str | None = None
+    coverUrl: str | None = None
+    tracks: list[SearchTrackResult] = Field(default_factory=list)

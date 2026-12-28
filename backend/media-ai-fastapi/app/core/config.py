@@ -36,6 +36,15 @@ class Settings(BaseSettings):
     lru_cleaner_interval_seconds: int = 300  # Run LRU check every 5 minutes
     recommendation_discovery_timeout_seconds: float = 8.0
 
+    # Aggressive Redis TTLs for ytmusicapi metadata & explore (anti-rate-limit)
+    cache_ttl_charts_seconds: int = 6 * 3600
+    cache_ttl_moods_seconds: int = 6 * 3600
+    cache_ttl_artist_seconds: int = 24 * 3600
+    cache_ttl_album_seconds: int = 24 * 3600
+    cache_ttl_lyrics_seconds: int = 7 * 24 * 3600
+    cache_ttl_lyrics_not_found_seconds: int = 24 * 3600
+    cache_ttl_suggestions_seconds: int = 3600
+
     # ML Worker & LAION-CLAP settings (loaded lazily only inside the worker)
     clap_model_id: str = "laion/clap-htsat-unfused"
     ml_device: str = "auto"  # auto | cpu | cuda
