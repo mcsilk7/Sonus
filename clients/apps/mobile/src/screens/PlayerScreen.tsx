@@ -32,7 +32,12 @@ import {
 import { colors } from '../theme';
 import { HeartIcon } from '../components/HeartIcon';
 import { MonitorSpeakerIcon } from '../components/MonitorSpeakerIcon';
-import { PauseIcon, PlayIcon } from '../components/PlaybackIcons';
+import {
+  ChevronDownIcon,
+  MicIcon,
+  PauseIcon,
+  PlayIcon,
+} from '../components/PlaybackIcons';
 
 interface PlayerScreenProps {
   onClose: () => void;
@@ -238,7 +243,7 @@ export function PlayerScreen({
         <View style={styles.container}>
           <View style={styles.topBar}>
             <TouchableOpacity style={styles.iconBtn} onPress={onClose}>
-              <Text style={styles.topIcon}>⌄</Text>
+              <ChevronDownIcon size={22} color={colors.textPrimary} />
             </TouchableOpacity>
             <View style={styles.topCenter}>
               <Text style={styles.topKicker}>
@@ -312,7 +317,7 @@ export function PlayerScreen({
         {/* Top bar */}
         <View style={styles.topBar}>
           <TouchableOpacity style={styles.iconBtn} onPress={onClose}>
-            <Text style={styles.topIcon}>⌄</Text>
+            <ChevronDownIcon size={22} color={colors.textPrimary} />
           </TouchableOpacity>
           <View style={styles.topCenter}>
             <Text style={styles.topKicker}>
@@ -335,15 +340,10 @@ export function PlayerScreen({
                 setActivePanel((prev) => (prev === 'lyrics' ? 'cover' : 'lyrics'))
               }
             >
-              <Text
-                style={[
-                  styles.topIcon,
-                  { fontSize: 18 },
-                  activePanel === 'lyrics' && { color: colors.accent },
-                ]}
-              >
-                🎤
-              </Text>
+              <MicIcon
+                size={19}
+                color={activePanel === 'lyrics' ? colors.accent : colors.textPrimary}
+              />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.iconBtn}

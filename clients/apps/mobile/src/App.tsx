@@ -52,7 +52,7 @@ import {
 } from './player/trackPlayerService';
 import { HeartIcon } from './components/HeartIcon';
 import { MonitorSpeakerIcon } from './components/MonitorSpeakerIcon';
-import { PauseIcon, PlayIcon } from './components/PlaybackIcons';
+import { PauseIcon, PlayIcon, UserProfileIcon } from './components/PlaybackIcons';
 import { AlbumScreen, ArtistScreen, ExplorePlaylistScreen } from './screens/ArtistAlbumScreens';
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
@@ -1576,12 +1576,12 @@ export function App(): React.JSX.Element {
 
         <TouchableOpacity
           style={styles.navItem}
-          onPress={() => setOverlay('player')}
+          onPress={() => setOverlay('profile')}
         >
           <View style={{ height: 22, justifyContent: 'center', alignItems: 'center' }}>
-            <PlayIcon size={14} color={colors.textDim} />
+            <UserProfileIcon size={17} color={colors.textDim} />
           </View>
-          <Text style={styles.navLabel}>Odtwarzacz</Text>
+          <Text style={styles.navLabel}>Profil</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
