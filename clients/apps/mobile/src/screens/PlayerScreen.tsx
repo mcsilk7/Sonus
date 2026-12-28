@@ -32,6 +32,7 @@ import {
 import { colors } from '../theme';
 import { HeartIcon } from '../components/HeartIcon';
 import { MonitorSpeakerIcon } from '../components/MonitorSpeakerIcon';
+import { PauseIcon, PlayIcon } from '../components/PlaybackIcons';
 
 interface PlayerScreenProps {
   onClose: () => void;
@@ -591,9 +592,13 @@ export function PlayerScreen({
                 disabled={!isRemote && isLoadingTrack}
                 onPress={handlePlayPausePress}
               >
-                <Text style={styles.playCircleIcon}>
-                  {!isRemote && isLoadingTrack ? '…' : isPlaying ? '❚❚' : '▶'}
-                </Text>
+                {!isRemote && isLoadingTrack ? (
+                  <Text style={styles.playCircleIcon}>…</Text>
+                ) : isPlaying ? (
+                  <PauseIcon size={22} color={colors.bgBase} />
+                ) : (
+                  <PlayIcon size={22} color={colors.bgBase} />
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.ctrlBtn} onPress={handleNextPress}>

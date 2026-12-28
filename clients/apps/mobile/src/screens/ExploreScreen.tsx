@@ -20,6 +20,7 @@ import {
   type Track,
 } from '@sonus/shared';
 import { HeartIcon } from '../components/HeartIcon';
+import { PlayIcon } from '../components/PlaybackIcons';
 import { playQueueSmart } from '../connect/connectManager';
 import { mobileApiClient, useMobileOfflineStore } from '../lib/sonus';
 import { colors } from '../theme';
@@ -394,7 +395,11 @@ export function ExploreScreen({
                       disabled={busy}
                       onPress={() => void handleOpenPlaylist(pl, true)}
                     >
-                      <Text style={styles.playSmallText}>{busy ? '…' : '▶'}</Text>
+                      {busy ? (
+                        <Text style={styles.playSmallText}>…</Text>
+                      ) : (
+                        <PlayIcon size={13} color={colors.accent} />
+                      )}
                     </TouchableOpacity>
                   </View>
                 );

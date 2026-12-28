@@ -14,6 +14,7 @@ import {
   type DownloadedPlaylistRecord,
   type Track,
 } from '@sonus/shared';
+import { PlayIcon } from '../components/PlaybackIcons';
 import { playQueueSmart } from '../connect/connectManager';
 import { useMobileOfflineStore, useMobilePlayerStore } from '../lib/sonus';
 import { colors } from '../theme';
@@ -94,7 +95,7 @@ export function DownloadsScreen({
                 disabled={tracks.length === 0}
                 onPress={() => void playQueueSmart(tracks, 0)}
               >
-                <Text style={styles.playIcon}>▶</Text>
+                <PlayIcon size={17} color={colors.bgBase} />
               </TouchableOpacity>
             </View>
 

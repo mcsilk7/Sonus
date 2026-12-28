@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { formatDurationMs, type PlaylistDetail, type Track } from '@sonus/shared';
 import { HeartIcon } from '../components/HeartIcon';
+import { PlayIcon } from '../components/PlaybackIcons';
 import { playQueueSmart, useMobileConnectStore } from '../connect/connectManager';
 import { useMobileOfflineStore, useMobilePlayerStore } from '../lib/sonus';
 import { colors } from '../theme';
@@ -218,7 +219,7 @@ export function DetailScreen({
                 disabled={playableTracks.length === 0}
                 onPress={() => void playQueueSmart(playableTracks, 0)}
               >
-                <Text style={styles.playIcon}>▶</Text>
+                <PlayIcon size={19} color={colors.bgBase} />
               </TouchableOpacity>
             </View>
           </View>

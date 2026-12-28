@@ -3,15 +3,19 @@ import { View } from 'react-native';
 import { colors } from '../theme';
 
 interface HeartIconProps {
+  filled: boolean;
   size?: number;
   color?: string;
   innerBg?: string;
 }
 
 /**
- * Pure React Native mirror-symmetric outline heart icon.
+ * Pure React Native mirror-symmetric heart icon in Sonus coral-orange (#FF6A3D).
+ * Uses two identical mirrored capsules (-45deg / +45deg) so left and right halves
+ * are mathematically symmetric at every size and avoid Android red emoji rendering.
  */
 export function HeartIcon({
+  filled,
   size = 17,
   color = colors.accent,
   innerBg = colors.bgBase,
@@ -29,8 +33,14 @@ export function HeartIcon({
   const ir = iw / 2;
 
   return (
-    <View style={{ width: size, height: size, position: 'relative' }}>
-      {/* Zewnętrzny obrys */}
+    <View
+      style={{
+        width: size,
+        height: size,
+        position: 'relative',
+      }}
+    >
+      {/* Left outer lobe (-45deg) */}
       <View
         style={{
           position: 'absolute',
@@ -44,6 +54,8 @@ export function HeartIcon({
           transform: [{ rotate: '-45deg' }],
         }}
       />
+
+      {/* Right outer lobe (+45deg) */}
       <View
         style={{
           position: 'absolute',
@@ -58,33 +70,37 @@ export function HeartIcon({
         }}
       />
 
-      {/* Wewnętrzne wycięcie */}
-      <View
-        style={{
-          position: 'absolute',
-          left: midX - cx - iw / 2,
-          top: cy - ih / 2,
-          width: iw,
-          height: ih,
-          borderTopLeftRadius: ir,
-          borderTopRightRadius: ir,
-          backgroundColor: innerBg,
-          transform: [{ rotate: '-45deg' }],
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          left: midX + cx - iw / 2,
-          top: cy - ih / 2,
-          width: iw,
-          height: ih,
-          borderTopLeftRadius: ir,
-          borderTopRightRadius: ir,
-          backgroundColor: innerBg,
-          transform: [{ rotate: '45deg' }],
-        }}
-      />
+      {/* Mirror-symmetric inner cutout when unfilled */}
+      {!filled ? (
+        <>
+          <View
+            style={{
+              position: 'absolute',
+              left: midX - cx - iw / 2,
+              top: cy - ih / 2,
+              width: iw,
+              height: ih,
+              borderTopLeftRadius: ir,
+              borderTopRightRadius: ir,
+              backgroundColor: innerBg,
+              transform: [{ rotate: '-45deg' }],
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              left: midX + cx - iw / 2,
+              top: cy - ih / 2,
+              width: iw,
+              height: ih,
+              borderTopLeftRadius: ir,
+              borderTopRightRadius: ir,
+              backgroundColor: innerBg,
+              transform: [{ rotate: '45deg' }],
+            }}
+          />
+        </>
+      ) : null}
     </View>
   );
 }

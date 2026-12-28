@@ -52,6 +52,7 @@ import {
 } from './player/trackPlayerService';
 import { HeartIcon } from './components/HeartIcon';
 import { MonitorSpeakerIcon } from './components/MonitorSpeakerIcon';
+import { PauseIcon, PlayIcon } from './components/PlaybackIcons';
 import { AlbumScreen, ArtistScreen, ExplorePlaylistScreen } from './screens/ArtistAlbumScreens';
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
@@ -1511,7 +1512,11 @@ export function App(): React.JSX.Element {
               }
             }}
           >
-            <Text style={styles.miniPlayIcon}>{isPlaying ? '❚❚' : '▶'}</Text>
+            {isPlaying ? (
+              <PauseIcon size={14} color={colors.bgBase} />
+            ) : (
+              <PlayIcon size={14} color={colors.bgBase} />
+            )}
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.miniCtrl}
@@ -1573,7 +1578,9 @@ export function App(): React.JSX.Element {
           style={styles.navItem}
           onPress={() => setOverlay('player')}
         >
-          <Text style={styles.navIcon}>▶</Text>
+          <View style={{ height: 22, justifyContent: 'center', alignItems: 'center' }}>
+            <PlayIcon size={14} color={colors.textDim} />
+          </View>
           <Text style={styles.navLabel}>Odtwarzacz</Text>
         </TouchableOpacity>
       </View>
