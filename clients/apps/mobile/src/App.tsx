@@ -757,7 +757,7 @@ export function App(): React.JSX.Element {
                           <Text style={styles.placeholderGlyph}>♫</Text>
                         )}
                       </View>
-                      <Text style={styles.recentLabel} numberOfLines={1}>
+                      <Text style={styles.recentLabel} numberOfLines={1} ellipsizeMode="tail">
                         {track.title}
                       </Text>
                     </TouchableOpacity>
@@ -878,10 +878,10 @@ export function App(): React.JSX.Element {
                         )}
                       </View>
                       <View style={styles.flexOne}>
-                        <Text style={styles.recTitle} numberOfLines={1}>
+                        <Text style={styles.recTitle} numberOfLines={1} ellipsizeMode="tail">
                           {item.track.title}
                         </Text>
-                        <Text style={styles.recSub} numberOfLines={1}>
+                        <Text style={styles.recSub} numberOfLines={1} ellipsizeMode="tail">
                           {item.track.artist} · {formatRecommendationReason(item.reason)}
                         </Text>
                       </View>

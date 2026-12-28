@@ -126,7 +126,9 @@ export function TrackRow({
           }
         }}
       >
-        <div className="track-title">{track.title}</div>
+        <div className="track-title" title={track.title}>
+          {track.title}
+        </div>
         <div className="track-artist">
           {onOpenArtist ? (
             <button

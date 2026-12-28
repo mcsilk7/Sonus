@@ -192,8 +192,12 @@ export function HomeView({
                   <Music size={32} />
                 )}
               </div>
-              <div className="media-card-title">{track.title}</div>
-              <div className="media-card-sub">{track.artist}</div>
+              <div className="media-card-title" title={track.title}>
+                {track.title}
+              </div>
+              <div className="media-card-sub" title={track.artist}>
+                {track.artist}
+              </div>
             </button>
           ))}
         </div>

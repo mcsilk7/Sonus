@@ -586,6 +586,9 @@ button:disabled {
   flex-direction: column;
   gap: 10px;
   text-align: left;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   transition: background 0.15s, transform 0.15s;
 }
 
@@ -619,6 +622,9 @@ button:disabled {
 }
 
 .media-card-title {
+  display: block;
+  width: 100%;
+  max-width: 100%;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
@@ -628,6 +634,9 @@ button:disabled {
 }
 
 .media-card-sub {
+  display: block;
+  width: 100%;
+  max-width: 100%;
   font-size: 11px;
   color: var(--text-dim);
   white-space: nowrap;
@@ -1001,9 +1010,13 @@ button:disabled {
 
 .track-meta {
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .track-title {
+  display: block;
+  max-width: 100%;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
