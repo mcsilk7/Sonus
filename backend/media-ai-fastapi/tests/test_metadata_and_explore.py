@@ -47,6 +47,8 @@ def test_metadata_endpoints_require_internal_api_key() -> None:
         "/internal/explore/charts?country=PL",
         "/internal/explore/moods",
         "/internal/explore/moods/ggMPOg1uX1JOQWZFeDByc2Jm",
+        "/internal/explore/popular-playlists?country=PL",
+        "/internal/explore/playlists/PL_TEST_1",
     ]:
         resp = client.get(path)
         assert resp.status_code == 401, f"Expected 401 for {path}"
@@ -181,10 +183,11 @@ async def test_artist_and_album_cached_for_24h_and_mapped_to_sonus_format() -> N
     album = await service.get_album("MPREb_RAM")
 
     assert artist.name == "Daft Punk"
-    assert len(artist.topSongs) == 1
-    assert artist.topSongs[0].externalId == "v1"
-    assert artist.topSongs[0].artistBrowseId == "UC_DP"
-    assert artist.topSongs[0].albumBrowseId == "MPREb_RAM"
+    assert len(artist.topTracks) == 1
+    assert artist.topTracks == artist.topSongs
+    assert artist.topTracks[0].externalId == "v1"
+    assert artist.topTracks[0].artistBrowseId == "UC_DP"
+    assert artist.topTracks[0].albumBrowseId == "MPREb_RAM"
     assert artist.albums[0].browseId == "MPREb_RAM"
     assert artist.relatedArtists[0].name == "Justice"
 
@@ -290,4 +293,119 @@ async def test_charts_handles_list_sections_and_upstream_fallback() -> None:
     assert len(charts.songs) == 1
     assert charts.songs[0].externalId == "vid_list_1"
     assert charts.artists[0].browseId == "UC_SANAH"
+
+
+@pytest.mark.asyncio
+async def test_popular_playlists_combines_charts_and_moods_with_6h_cache() -> None:
+    settings = Settings()
+    redis = InMemoryRedisCache()
+    yt = AsyncMock()
+    yt.get_charts_raw.return_value = {
+        "songs": {
+            "playlist": "PL_TOP_PL",
+            "items": [
+                {
+                    "videoId": "v1",
+                    "title": "Polski Hit",
+                    "thumbnails": [{"url": "https://img/top_pl.jpg", "width": 544, "height": 544}],
+                }
+            ],
+        },
+        "videos": {
+            "playlist": "PL_VIDEOS_PL",
+            "items": [],
+        },
+    }
+    yt.search_playlists_raw.return_value = [
+        {
+            "browseId": "PL_EXTRA_HIT",
+            "title": "Polskie Hity 2026",
+            "author": "YouTube Music",
+            "itemCount": "50",
+            "thumbnails": [{"url": "https://img/extra.jpg", "width": 544, "height": 544}],
+        }
+    ]
+    yt.get_mood_categories_raw.return_value = {
+        "Moods & moments": [{"title": "Chill", "params": "p_chill"}],
+        "Genres": [{"title": "Pop", "params": "p_pop"}],
+    }
+    yt.get_mood_playlists_raw.side_effect = [
+        [
+            {
+                "playlistId": "RDCLAK5uy_chill",
+                "title": "Chillout Polska",
+                "description": "Relaks",
+                "thumbnails": [{"url": "https://img/chill.jpg", "width": 544, "height": 544}],
+            }
+        ],
+        [
+            {
+                "playlistId": "RDCLAK5uy_pop",
+                "title": "Pop Hits",
+                "description": "Pop",
+                "thumbnails": [{"url": "https://img/pop.jpg", "width": 544, "height": 544}],
+            },
+            {
+                # Duplicate across sections must be deduplicated
+                "playlistId": "PL_TOP_PL",
+                "title": "Duplicate Top",
+            },
+        ],
+    ]
+
+    service = MetadataService(settings, redis, yt)  # type: ignore[arg-type]
+    first = await service.get_popular_playlists("pl")
+    second = await service.get_popular_playlists("PL")
+
+    assert first.country == "PL"
+    section_ids = [s.id for s in first.sections]
+    assert section_ids == ["top-charts", "popular-moods", "popular-genres"]
+    assert first.sections[0].title == "Top w Polsce"
+    all_ids = [pl.playlistId for s in first.sections for pl in s.playlists]
+    assert "PL_TOP_PL" in all_ids
+    assert "RDCLAK5uy_chill" in all_ids
+    assert "RDCLAK5uy_pop" in all_ids
+    # No duplicates across sections
+    assert len(all_ids) == len(set(all_ids))
+    # Served from cache on second call
+    assert second == first
+    assert redis.ttls["sonus:meta:popular_playlists:PL"] == 6 * 3600
+
+
+@pytest.mark.asyncio
+async def test_explore_playlist_detail_maps_unified_tracks_and_caches_6h() -> None:
+    settings = Settings()
+    redis = InMemoryRedisCache()
+    yt = AsyncMock()
+    yt.get_playlist_raw.return_value = {
+        "title": "Top 100 Polska",
+        "description": "Najpopularniejsze utwory",
+        "author": {"name": "YouTube Music"},
+        "trackCount": 1,
+        "tracks": [
+            {
+                "videoId": "vid_99",
+                "title": "Szampan",
+                "artists": [{"name": "sanah", "id": "UC_SANAH"}],
+                "album": {"name": "Królowa dram", "id": "MPREb_KD"},
+                "duration": "3:22",
+                "thumbnails": [{"url": "https://img/sanah.jpg", "width": 544, "height": 544}],
+            }
+        ],
+    }
+
+    service = MetadataService(settings, redis, yt)  # type: ignore[arg-type]
+    detail = await service.get_explore_playlist("PL_TOP_PL", limit=50)
+
+    assert detail.playlistId == "PL_TOP_PL"
+    assert detail.title == "Top 100 Polska"
+    assert detail.trackCount == 1
+    assert detail.coverUrl == "https://img/sanah.jpg"
+    assert len(detail.tracks) == 1
+    assert detail.tracks[0].sourceProvider.value == "YOUTUBE"
+    assert detail.tracks[0].artistBrowseId == "UC_SANAH"
+    assert detail.tracks[0].albumBrowseId == "MPREb_KD"
+    assert detail.tracks[0].durationMs == 202_000
+    assert redis.ttls["sonus:meta:explore_playlist:PL_TOP_PL:50"] == 6 * 3600
+
 

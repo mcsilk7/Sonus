@@ -11,6 +11,7 @@ from app.models.schemas import (
     LyricsResponse,
     MoodCategoriesResponse,
     MoodPlaylistsResponse,
+    PopularPlaylistsResponse,
     SearchSuggestionsResponse,
 )
 from app.services.metadata_service import MetadataService
@@ -88,6 +89,14 @@ async def get_explore_mood_playlists(
     metadata_service: MetadataService = Depends(get_metadata_service),
 ) -> MoodPlaylistsResponse:
     return await metadata_service.get_mood_playlists(params=params)
+
+
+@router.get("/explore/popular-playlists", response_model=PopularPlaylistsResponse)
+async def get_explore_popular_playlists(
+    country: str = Query(default="PL", min_length=2, max_length=2),
+    metadata_service: MetadataService = Depends(get_metadata_service),
+) -> PopularPlaylistsResponse:
+    return await metadata_service.get_popular_playlists(country=country)
 
 
 @router.get("/explore/playlists/{playlist_id}", response_model=ExplorePlaylistDetailResponse)

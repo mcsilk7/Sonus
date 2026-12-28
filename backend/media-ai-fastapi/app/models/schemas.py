@@ -143,6 +143,7 @@ class ArtistDetailResponse(BaseModel):
     subscribers: str | None = None
     bannerUrl: str | None = None
     thumbnailUrl: str | None = None
+    topTracks: list[SearchTrackResult] = Field(default_factory=list)
     topSongs: list[SearchTrackResult] = Field(default_factory=list)
     albums: list[ArtistAlbumSummary] = Field(default_factory=list)
     singles: list[ArtistAlbumSummary] = Field(default_factory=list)
@@ -216,4 +217,27 @@ class ExplorePlaylistDetailResponse(BaseModel):
     description: str | None = None
     author: str | None = None
     coverUrl: str | None = None
+    trackCount: int = 0
     tracks: list[SearchTrackResult] = Field(default_factory=list)
+
+
+class PopularPlaylistItem(BaseModel):
+    playlistId: str
+    title: str
+    description: str | None = None
+    author: str | None = None
+    thumbnailUrl: str | None = None
+    trackCount: int | None = None
+    badge: str | None = None
+
+
+class PopularPlaylistSection(BaseModel):
+    id: str
+    title: str
+    subtitle: str | None = None
+    playlists: list[PopularPlaylistItem] = Field(default_factory=list)
+
+
+class PopularPlaylistsResponse(BaseModel):
+    country: str
+    sections: list[PopularPlaylistSection] = Field(default_factory=list)

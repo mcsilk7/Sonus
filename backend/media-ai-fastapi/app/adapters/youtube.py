@@ -340,7 +340,23 @@ class YouTubeAdapter(MediaProviderAdapter):
         return result if isinstance(result, list) else []
 
     async def get_playlist_raw(self, playlist_id: str, limit: int = 50) -> dict[str, Any]:
-        return await asyncio.to_thread(self._ytmusic.get_playlist, playlist_id, limit)
+        return await asyncio.to_thread(self._get_playlist_sync, playlist_id, limit)
+
+    async def search_playlists_raw(self, query: str, limit: int = 8) -> list[dict[str, Any]]:
+        result = await asyncio.to_thread(self._search_playlists_sync, query, limit)
+        return result if isinstance(result, list) else []
+
+    def _get_playlist_sync(self, playlist_id: str, limit: int) -> dict[str, Any]:
+        try:
+            return self._ytmusic.get_playlist(playlist_id, limit=limit)
+        except Exception:
+            if playlist_id.startswith("VL") and len(playlist_id) > 2:
+                return self._ytmusic.get_playlist(playlist_id[2:], limit=limit)
+            raise
+
+    def _search_playlists_sync(self, query: str, limit: int) -> list[dict[str, Any]]:
+        raw = self._ytmusic.search(query, filter="playlists", limit=limit)
+        return [item for item in (raw or []) if isinstance(item, dict)]
 
     def _fetch_lyrics_sync(self, external_id: str) -> dict[str, Any] | None:
         watch = self._ytmusic.get_watch_playlist(videoId=external_id, limit=1)

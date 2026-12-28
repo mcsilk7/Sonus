@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from typing import Any
@@ -24,6 +25,9 @@ from app.models.schemas import (
     MoodCategorySection,
     MoodPlaylistsResponse,
     MoodPlaylistSummary,
+    PopularPlaylistItem,
+    PopularPlaylistSection,
+    PopularPlaylistsResponse,
     RelatedArtistSummary,
     SearchSuggestionsResponse,
     SearchTrackResult,
@@ -309,17 +313,16 @@ class MetadataService:
         thumbnail_url = banner_url
 
         top_songs: list[SearchTrackResult] = []
-        songs_section = raw.get("songs") or {}
-        for item in songs_section.get("results") or []:
+        for item in _extract_items(raw.get("songs")):
             mapped = self._map_track_item(item, default_artist=artist_name, default_artist_id=bid)
             if mapped:
                 top_songs.append(mapped)
 
-        albums = self._map_artist_releases((raw.get("albums") or {}).get("results") or [], "ALBUM")
-        singles = self._map_artist_releases((raw.get("singles") or {}).get("results") or [], "SINGLE")
+        albums = self._map_artist_releases(_extract_items(raw.get("albums")), "ALBUM")
+        singles = self._map_artist_releases(_extract_items(raw.get("singles")), "SINGLE")
 
         related: list[RelatedArtistSummary] = []
-        for entry in (raw.get("related") or {}).get("results") or []:
+        for entry in _extract_items(raw.get("related")):
             if not isinstance(entry, dict) or not entry.get("browseId") or not entry.get("title"):
                 continue
             related.append(
@@ -340,6 +343,7 @@ class MetadataService:
             subscribers=str(raw["subscribers"]).strip() if raw.get("subscribers") else None,
             bannerUrl=banner_url,
             thumbnailUrl=thumbnail_url,
+            topTracks=top_songs,
             topSongs=top_songs,
             albums=albums,
             singles=singles,
@@ -669,12 +673,22 @@ class MetadataService:
             else (str(author_obj).strip() if isinstance(author_obj, str) else None)
         )
 
+        cover_url = _pick_best_thumbnail(raw.get("thumbnails")) or (
+            tracks[0].coverUrl if tracks else None
+        )
+        raw_track_count = raw.get("trackCount")
+        try:
+            track_count = int(raw_track_count) if raw_track_count is not None else len(tracks)
+        except (TypeError, ValueError):
+            track_count = len(tracks)
+
         response = ExplorePlaylistDetailResponse(
             playlistId=pid,
             title=str(raw.get("title") or "Playlista").strip(),
             description=str(raw["description"]).strip() if raw.get("description") else None,
             author=author,
-            coverUrl=_pick_best_thumbnail(raw.get("thumbnails")),
+            coverUrl=cover_url,
+            trackCount=track_count if track_count > 0 else len(tracks),
             tracks=tracks,
         )
         await self._safe_cache_set(
@@ -683,6 +697,312 @@ class MetadataService:
             self._settings.cache_ttl_moods_seconds,
         )
         return response
+
+    async def get_popular_playlists(self, country: str = "PL") -> PopularPlaylistsResponse:
+        code = (country or "PL").strip().upper()
+        if len(code) != 2 or not code.isalpha():
+            code = "PL"
+
+        cache_key = f"sonus:meta:popular_playlists:{code}"
+        cached = await self._safe_cache_get(cache_key)
+        if cached is not None:
+            return PopularPlaylistsResponse.model_validate(cached)
+
+        seen_playlist_ids: set[str] = set()
+        sections: list[PopularPlaylistSection] = []
+
+        # 1. Charts section ("Top w Polsce" / "Globalne listy przebojów" / "Top {code}")
+        top_playlists = await self._collect_chart_playlists(code, seen_playlist_ids)
+        if top_playlists:
+            section_title = (
+                "Top w Polsce"
+                if code == "PL"
+                else ("Globalne listy przebojów" if code == "ZZ" else f"Top w regionie ({code})")
+            )
+            sections.append(
+                PopularPlaylistSection(
+                    id="top-charts",
+                    title=section_title,
+                    subtitle="Najpopularniejsze listy przebojów i zestawienia hitów",
+                    playlists=top_playlists,
+                )
+            )
+
+        # 2. Mood & Genre curated sections from get_mood_categories + get_mood_playlists
+        mood_categories: MoodCategoriesResponse | None = None
+        try:
+            mood_categories = await self.get_mood_categories()
+        except Exception as exc:
+            logger.warning("Popular playlists mood categories lookup failed: %s", exc)
+
+        if mood_categories and mood_categories.sections:
+            mood_picks, genre_picks = self._select_featured_mood_categories(mood_categories.sections)
+
+            if mood_picks:
+                mood_items = await self._fetch_playlists_for_categories(
+                    mood_picks, seen_playlist_ids, per_category=4, max_total=12
+                )
+                if mood_items:
+                    sections.append(
+                        PopularPlaylistSection(
+                            id="popular-moods",
+                            title="Popularne nastroje",
+                            subtitle="Składanki dopasowane do chwili i energii",
+                            playlists=mood_items,
+                        )
+                    )
+
+            if genre_picks:
+                genre_items = await self._fetch_playlists_for_categories(
+                    genre_picks, seen_playlist_ids, per_category=4, max_total=12
+                )
+                if genre_items:
+                    sections.append(
+                        PopularPlaylistSection(
+                            id="popular-genres",
+                            title="Popularne gatunki",
+                            subtitle="Najchętniej słuchane playlisty gatunkowe",
+                            playlists=genre_items,
+                        )
+                    )
+
+        response = PopularPlaylistsResponse(country=code, sections=sections)
+        await self._safe_cache_set(
+            cache_key,
+            response.model_dump(mode="json"),
+            self._settings.cache_ttl_charts_seconds,
+        )
+        return response
+
+    async def _collect_chart_playlists(
+        self, country: str, seen_ids: set[str]
+    ) -> list[PopularPlaylistItem]:
+        playlists: list[PopularPlaylistItem] = []
+        region_label = "Polska" if country == "PL" else ("Global" if country == "ZZ" else country)
+
+        def _append_playlist(item: PopularPlaylistItem) -> None:
+            pid = item.playlistId.strip()
+            if not pid or pid in seen_ids:
+                return
+            seen_ids.add(pid)
+            playlists.append(item)
+
+        def _extract_from_charts_raw(raw: Any, badge_label: str, suffix: str) -> None:
+            if not isinstance(raw, dict):
+                return
+            specs = [
+                ("songs", f"Top 100 Utworów — {suffix}", "Najpopularniejsze utwory tego tygodnia"),
+                ("videos", f"Top 100 Teledysków — {suffix}", "Najchętniej odtwarzane klipy"),
+                ("trending", f"Na czasie — {suffix}", "Nowości i najszybciej rosnące hity"),
+            ]
+            for key, default_title, default_desc in specs:
+                block = raw.get(key)
+                if not isinstance(block, dict):
+                    continue
+                pl_id = str(block.get("playlist") or block.get("playlistId") or "").strip()
+                if not pl_id:
+                    continue
+                items = _extract_items(block)
+                thumb = None
+                for entry in items:
+                    if isinstance(entry, dict):
+                        thumb = _pick_best_thumbnail(entry.get("thumbnails") or entry.get("thumbnail"))
+                        if thumb:
+                            break
+                _append_playlist(
+                    PopularPlaylistItem(
+                        playlistId=pl_id,
+                        title=default_title,
+                        description=default_desc,
+                        author="YouTube Music Charts",
+                        thumbnailUrl=thumb,
+                        trackCount=len(items) if items else None,
+                        badge=badge_label,
+                    )
+                )
+
+            # Some ytmusicapi chart responses expose a `genres` or `playlists` list directly
+            for extra_key in ("genres", "playlists"):
+                for entry in _extract_items(raw.get(extra_key)):
+                    if not isinstance(entry, dict):
+                        continue
+                    pl_id = str(entry.get("playlistId") or entry.get("playlist") or "").strip()
+                    title = str(entry.get("title") or "").strip()
+                    if not pl_id or not title:
+                        continue
+                    _append_playlist(
+                        PopularPlaylistItem(
+                            playlistId=pl_id,
+                            title=title,
+                            description=str(entry["description"]).strip()
+                            if entry.get("description")
+                            else None,
+                            author="YouTube Music Charts",
+                            thumbnailUrl=_pick_best_thumbnail(entry.get("thumbnails")),
+                            badge=badge_label,
+                        )
+                    )
+
+        try:
+            raw_region = await self._yt.get_charts_raw(country)
+            _extract_from_charts_raw(raw_region, f"Top {country}", region_label)
+        except Exception as exc:
+            logger.warning("Popular playlists chart fetch failed for %s: %s", country, exc)
+
+        if country != "ZZ" and len(playlists) < 4:
+            try:
+                raw_global = await self._yt.get_charts_raw("ZZ")
+                _extract_from_charts_raw(raw_global, "Global", "Świat")
+            except Exception as exc:
+                logger.warning("Popular playlists global chart fetch failed: %s", exc)
+
+        # Supplement with curated chart/top-hits playlists search if charts returned few playlist IDs
+        if len(playlists) < 6:
+            query = (
+                "Top Hits Polska"
+                if country == "PL"
+                else ("Global Top Hits" if country == "ZZ" else f"Top Hits {country}")
+            )
+            try:
+                searched = await self._yt.search_playlists_raw(query, limit=8)
+                for entry in searched:
+                    pl_id = str(entry.get("browseId") or entry.get("playlistId") or "").strip()
+                    title = str(entry.get("title") or "").strip()
+                    if not pl_id or not title:
+                        continue
+                    author_raw = entry.get("author")
+                    if isinstance(author_raw, list):
+                        author = ", ".join(
+                            str(a.get("name", "")).strip()
+                            for a in author_raw
+                            if isinstance(a, dict) and a.get("name")
+                        ) or None
+                    elif isinstance(author_raw, str):
+                        author = author_raw.strip() or None
+                    else:
+                        author = None
+                    count_raw = entry.get("itemCount")
+                    try:
+                        track_count = int(str(count_raw).split()[0]) if count_raw else None
+                    except (TypeError, ValueError):
+                        track_count = None
+                    _append_playlist(
+                        PopularPlaylistItem(
+                            playlistId=pl_id,
+                            title=title,
+                            description=None,
+                            author=author or "YouTube Music",
+                            thumbnailUrl=_pick_best_thumbnail(entry.get("thumbnails")),
+                            trackCount=track_count,
+                            badge=f"Top {country}",
+                        )
+                    )
+                    if len(playlists) >= 8:
+                        break
+            except Exception as exc:
+                logger.warning("Popular playlists fallback search failed for %s: %s", country, exc)
+
+        return playlists[:10]
+
+    @staticmethod
+    def _select_featured_mood_categories(
+        sections: list[MoodCategorySection],
+    ) -> tuple[list[MoodCategoryItem], list[MoodCategoryItem]]:
+        mood_keywords = (
+            "chill",
+            "relaks",
+            "focus",
+            "skupienie",
+            "workout",
+            "trening",
+            "party",
+            "impreza",
+            "feel good",
+            "energ",
+            "commute",
+            "sen",
+            "sleep",
+        )
+        genre_keywords = (
+            "pop",
+            "hip-hop",
+            "hip hop",
+            "rap",
+            "rock",
+            "electronic",
+            "elektron",
+            "dance",
+            "indie",
+            "polsk",
+            "r&b",
+            "jazz",
+        )
+
+        mood_source = sections[0].items if sections else []
+        genre_source = (
+            [item for sec in sections[1:] for item in sec.items]
+            if len(sections) > 1
+            else []
+        )
+
+        def _pick(pool: list[MoodCategoryItem], keywords: tuple[str, ...], limit: int) -> list[MoodCategoryItem]:
+            chosen: list[MoodCategoryItem] = []
+            used_params: set[str] = set()
+            for item in pool:
+                low = item.title.lower()
+                if any(kw in low for kw in keywords) and item.params not in used_params:
+                    chosen.append(item)
+                    used_params.add(item.params)
+                    if len(chosen) >= limit:
+                        return chosen
+            for item in pool:
+                if item.params not in used_params:
+                    chosen.append(item)
+                    used_params.add(item.params)
+                    if len(chosen) >= limit:
+                        break
+            return chosen
+
+        return _pick(mood_source, mood_keywords, 3), _pick(genre_source, genre_keywords, 3)
+
+    async def _fetch_playlists_for_categories(
+        self,
+        categories: list[MoodCategoryItem],
+        seen_ids: set[str],
+        *,
+        per_category: int = 4,
+        max_total: int = 12,
+    ) -> list[PopularPlaylistItem]:
+        results = await asyncio.gather(
+            *(self.get_mood_playlists(cat.params) for cat in categories),
+            return_exceptions=True,
+        )
+        items: list[PopularPlaylistItem] = []
+        for cat, res in zip(categories, results):
+            if isinstance(res, Exception) or not isinstance(res, MoodPlaylistsResponse):
+                logger.warning("Skipping mood category '%s' due to error: %s", cat.title, res)
+                continue
+            added_for_cat = 0
+            for pl in res.playlists:
+                if pl.playlistId in seen_ids:
+                    continue
+                seen_ids.add(pl.playlistId)
+                items.append(
+                    PopularPlaylistItem(
+                        playlistId=pl.playlistId,
+                        title=pl.title,
+                        description=pl.description,
+                        author=pl.author,
+                        thumbnailUrl=pl.thumbnailUrl,
+                        badge=cat.title,
+                    )
+                )
+                added_for_cat += 1
+                if added_for_cat >= per_category or len(items) >= max_total:
+                    break
+            if len(items) >= max_total:
+                break
+        return items
 
     # -------------------------------------------------------------------------
     # Internal mappers & resilient Redis helpers
