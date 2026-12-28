@@ -34,8 +34,10 @@ import {
   useMobileConnectStore,
 } from './connect/connectManager';
 import {
+  initializeMobileApiUrl,
   mobileApiClient,
   mobileOfflineStore,
+  probeMobileConnectivity,
   startMobileNetworkListener,
   useMobileAuthStore,
   useMobileOfflineStore,
@@ -158,6 +160,7 @@ export function App(): React.JSX.Element {
     const unsubNet = startMobileNetworkListener();
     void (async () => {
       await mobileOfflineStore.getState().hydrate();
+      await initializeMobileApiUrl();
       await ensureTrackPlayerSetup();
       await bootstrap();
       if (mobileOfflineStore.getState().isOfflineEffective()) {
@@ -637,12 +640,28 @@ export function App(): React.JSX.Element {
               <Text style={styles.offlineBannerBtnText}>Wróć online</Text>
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity
-              style={styles.offlineBannerBtn}
-              onPress={() => setOverlay('downloads')}
-            >
-              <Text style={styles.offlineBannerBtnText}>Pobrane</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {!isOnline ? (
+                <TouchableOpacity
+                  style={styles.offlineBannerBtn}
+                  onPress={() => {
+                    void probeMobileConnectivity().then((ok) => {
+                      if (ok) {
+                        void bootstrap();
+                      }
+                    });
+                  }}
+                >
+                  <Text style={styles.offlineBannerBtnText}>Połącz</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity
+                style={styles.offlineBannerBtn}
+                onPress={() => setOverlay('downloads')}
+              >
+                <Text style={styles.offlineBannerBtnText}>Pobrane</Text>
+              </TouchableOpacity>
+            </View>
           )}
         </View>
       ) : null}

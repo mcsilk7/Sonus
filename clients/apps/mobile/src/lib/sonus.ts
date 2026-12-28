@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { NativeModules, Platform } from 'react-native';
+import { AppState, NativeModules, Platform } from 'react-native';
 import {
   createAuthStore,
   createOfflineStore,
@@ -107,14 +107,88 @@ export const mobileApiClient = new SonusApiClient({
   },
 });
 
-// Restore user-overridden API URL if previously saved on the device
-void AsyncStorage.getItem(API_URL_STORAGE_KEY)
-  .then((saved) => {
+async function pingBackend(apiBaseUrl: string, timeoutMs = 2500): Promise<boolean> {
+  const healthUrl = apiBaseUrl.replace(/\/api\/v1\/?$/, '') + '/actuator/health';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(healthUrl, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    return res.status >= 200 && res.status < 500;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getCandidateApiUrls(): Promise<string[]> {
+  const candidates: string[] = [];
+  const pushUnique = (url: string | null | undefined) => {
+    const clean = url?.trim().replace(/\/+$/, '');
+    if (clean && clean.startsWith('http') && !candidates.includes(clean)) {
+      candidates.push(clean);
+    }
+  };
+
+  pushUnique(mobileApiClient.getBaseUrl());
+  pushUnique(process.env.EXPO_PUBLIC_API_BASE_URL);
+  pushUnique(detectMetroHostBaseUrl());
+  try {
+    const saved = await AsyncStorage.getItem(API_URL_STORAGE_KEY);
+    pushUnique(saved);
+  } catch {
+    // Ignore AsyncStorage read errors
+  }
+  pushUnique('http://localhost:8080/api/v1');
+  if (Platform.OS === 'android') {
+    pushUnique('http://10.0.2.2:8080/api/v1');
+  }
+  return candidates;
+}
+
+export async function probeMobileConnectivity(): Promise<boolean> {
+  const current = mobileApiClient.getBaseUrl();
+  if (await pingBackend(current)) {
+    if (!mobileOfflineStore.getState().isOnline) {
+      mobileOfflineStore.getState().setOnline(true);
+    }
+    return true;
+  }
+
+  const candidates = await getCandidateApiUrls();
+  for (const url of candidates) {
+    if (url === current) {
+      continue;
+    }
+    if (await pingBackend(url, 2000)) {
+      mobileApiClient.setBaseUrl(url);
+      if (!mobileOfflineStore.getState().isOnline) {
+        mobileOfflineStore.getState().setOnline(true);
+      }
+      return true;
+    }
+  }
+
+  if (mobileOfflineStore.getState().isOnline) {
+    mobileOfflineStore.getState().setOnline(false);
+  }
+  return false;
+}
+
+export async function initializeMobileApiUrl(): Promise<boolean> {
+  try {
+    const saved = await AsyncStorage.getItem(API_URL_STORAGE_KEY);
     if (saved && saved.trim().startsWith('http')) {
       mobileApiClient.setBaseUrl(saved.trim());
     }
-  })
-  .catch(() => {});
+  } catch {
+    // Ignore AsyncStorage read errors
+  }
+  return probeMobileConnectivity();
+}
 
 export async function updateMobileApiBaseUrl(rawUrl: string): Promise<string> {
   const trimmed = rawUrl.trim().replace(/\/+$/, '');
@@ -122,6 +196,7 @@ export async function updateMobileApiBaseUrl(rawUrl: string): Promise<string> {
   const normalized = withScheme.endsWith('/api/v1') ? withScheme : `${withScheme}/api/v1`;
   mobileApiClient.setBaseUrl(normalized);
   await AsyncStorage.setItem(API_URL_STORAGE_KEY, normalized);
+  void probeMobileConnectivity();
   return normalized;
 }
 
@@ -157,6 +232,18 @@ export const mobilePlayerStore = createPlayerStore(mobileApiClient, {
 });
 
 export function startMobileNetworkListener(): () => void {
+  const cleanups: Array<() => void> = [];
+
+  // Re-probe whenever the app returns to foreground
+  const appStateSub = AppState.addEventListener('change', (nextState) => {
+    if (nextState === 'active') {
+      void probeMobileConnectivity();
+    }
+  });
+  cleanups.push(() => appStateSub.remove());
+
+  let hasNativeNetInfo = false;
+
   // Guard: @react-native-community/netinfo throws on import if native module isn't compiled into the APK yet
   if (NativeModules?.RNCNetInfo) {
     try {
@@ -168,23 +255,58 @@ export function startMobileNetworkListener(): () => void {
         ) => () => void;
       };
 
-      void NetInfo.fetch()
-        .then((state) => {
-          const online = Boolean(state.isConnected && state.isInternetReachable !== false);
-          mobileOfflineStore.getState().setOnline(online);
-        })
-        .catch(() => {});
-
-      return NetInfo.addEventListener((state) => {
+      const handleNetState = (state: {
+        isConnected: boolean | null;
+        isInternetReachable: boolean | null;
+      }) => {
         const online = Boolean(state.isConnected && state.isInternetReachable !== false);
-        mobileOfflineStore.getState().setOnline(online);
-      });
+        if (online) {
+          void probeMobileConnectivity();
+        } else {
+          mobileOfflineStore.getState().setOnline(false);
+        }
+      };
+
+      void NetInfo.fetch().then(handleNetState).catch(() => {});
+      cleanups.push(NetInfo.addEventListener(handleNetState));
+      hasNativeNetInfo = true;
     } catch {
       // Fall through to lightweight health probe fallback
     }
   }
 
-  return () => {};
+  // Periodic reachability probe: recovers online status even without native RNCNetInfo
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+  let stopped = false;
+
+  const schedulePoll = () => {
+    if (stopped) {
+      return;
+    }
+    const isCurrentlyOnline = mobileOfflineStore.getState().isOnline;
+    const delayMs = isCurrentlyOnline ? (hasNativeNetInfo ? 45000 : 25000) : 6000;
+    pollTimer = setTimeout(() => {
+      void probeMobileConnectivity().finally(schedulePoll);
+    }, delayMs);
+  };
+  schedulePoll();
+
+  cleanups.push(() => {
+    stopped = true;
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+    }
+  });
+
+  return () => {
+    for (const fn of cleanups) {
+      try {
+        fn();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  };
 }
 
 export function useMobileAuthStore<T>(selector: (state: AuthState) => T): T {
