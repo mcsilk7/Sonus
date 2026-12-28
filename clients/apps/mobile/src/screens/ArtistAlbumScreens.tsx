@@ -31,6 +31,7 @@ interface ArtistScreenProps {
   onOpenArtist: (browseId: string) => void;
   onOpenAlbum: (browseId: string) => void;
   onToggleLike: (track: Track) => Promise<void>;
+  onArtistSavedChange?: () => Promise<void>;
 }
 
 export function ArtistScreen({
@@ -39,11 +40,14 @@ export function ArtistScreen({
   onOpenArtist,
   onOpenAlbum,
   onToggleLike,
+  onArtistSavedChange,
 }: ArtistScreenProps): React.JSX.Element {
   const [artist, setArtist] = useState<ArtistDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandBio, setExpandBio] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+  const [savingArtist, setSavingArtist] = useState(false);
 
   const shuffle = useMobilePlayerStore((s) => s.shuffle);
   const toggleShuffle = useMobilePlayerStore((s) => s.toggleShuffle);
@@ -60,7 +64,10 @@ export function ArtistScreen({
     void mobileApiClient
       .getArtist(browseId)
       .then((res) => {
-        if (active) setArtist(res);
+        if (active) {
+          setArtist(res);
+          setIsSaved(Boolean(res.saved));
+        }
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : 'Błąd ładowania artysty');
@@ -78,6 +85,29 @@ export function ArtistScreen({
       ? artist.topTracks
       : (artist?.topSongs ?? []);
   const topTracks: Track[] = sourceTracks.map(unwrapEnrichedTrack);
+
+  const handleToggleSaveArtist = async () => {
+    if (!artist || savingArtist) {
+      return;
+    }
+    setSavingArtist(true);
+    try {
+      if (isSaved) {
+        await mobileApiClient.unsaveArtist(artist.browseId);
+        setIsSaved(false);
+      } else {
+        await mobileApiClient.saveArtist(artist.browseId);
+        setIsSaved(true);
+      }
+      if (onArtistSavedChange) {
+        await onArtistSavedChange();
+      }
+    } catch {
+      // Ignore transient error
+    } finally {
+      setSavingArtist(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -111,13 +141,26 @@ export function ArtistScreen({
               {artist.subscribers ? (
                 <Text style={styles.heroSub}>{artist.subscribers}</Text>
               ) : null}
-              <View style={styles.heroActions}>
+              <View style={[styles.heroActions, { flexWrap: 'wrap' }]}>
                 <TouchableOpacity
                   style={styles.playPill}
                   disabled={topTracks.length === 0}
                   onPress={() => void playQueueSmart(topTracks, 0)}
                 >
                   <Text style={styles.playPillText}>▶ Odtwórz popularne</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={isSaved ? styles.savedPill : styles.outlinePill}
+                  disabled={savingArtist}
+                  onPress={() => void handleToggleSaveArtist()}
+                >
+                  <Text style={isSaved ? styles.savedPillText : styles.outlinePillText}>
+                    {savingArtist
+                      ? 'Zapisywanie…'
+                      : isSaved
+                        ? '✓ Zapisano'
+                        : '+ Zapisz artystę'}
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.outlinePill}

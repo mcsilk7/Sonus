@@ -14,6 +14,7 @@ import com.sonus.core.client.dto.FastApiSearchTrackDto;
 import com.sonus.core.domain.entity.Playlist;
 import com.sonus.core.domain.entity.PlaylistTrack;
 import com.sonus.core.domain.entity.SavedAlbum;
+import com.sonus.core.domain.entity.SavedArtist;
 import com.sonus.core.domain.entity.Track;
 import com.sonus.core.domain.entity.User;
 import com.sonus.core.domain.enums.SourceProvider;
@@ -27,6 +28,7 @@ import com.sonus.core.dto.explore.MoodCategoriesResponse;
 import com.sonus.core.dto.explore.MoodPlaylistsResponse;
 import com.sonus.core.dto.explore.PopularPlaylistsResponse;
 import com.sonus.core.dto.explore.SavedAlbumResponse;
+import com.sonus.core.dto.explore.SavedArtistResponse;
 import com.sonus.core.dto.explore.SaveExplorePlaylistRequest;
 import com.sonus.core.dto.explore.SearchSuggestionsResponse;
 import com.sonus.core.dto.playlist.PlaylistDetailResponse;
@@ -38,6 +40,7 @@ import com.sonus.core.repository.LikedTrackRepository;
 import com.sonus.core.repository.PlaylistRepository;
 import com.sonus.core.repository.PlaylistTrackRepository;
 import com.sonus.core.repository.SavedAlbumRepository;
+import com.sonus.core.repository.SavedArtistRepository;
 import com.sonus.core.repository.TrackRepository;
 import com.sonus.core.repository.UserRepository;
 import java.util.ArrayList;
@@ -61,6 +64,7 @@ public class MetadataExploreService {
     private final PlaylistRepository playlistRepository;
     private final PlaylistTrackRepository playlistTrackRepository;
     private final SavedAlbumRepository savedAlbumRepository;
+    private final SavedArtistRepository savedArtistRepository;
 
     public MetadataExploreService(
             MediaEngineClient mediaEngineClient,
@@ -69,7 +73,8 @@ public class MetadataExploreService {
             UserRepository userRepository,
             PlaylistRepository playlistRepository,
             PlaylistTrackRepository playlistTrackRepository,
-            SavedAlbumRepository savedAlbumRepository
+            SavedAlbumRepository savedAlbumRepository,
+            SavedArtistRepository savedArtistRepository
     ) {
         this.mediaEngineClient = mediaEngineClient;
         this.trackRepository = trackRepository;
@@ -78,6 +83,7 @@ public class MetadataExploreService {
         this.playlistRepository = playlistRepository;
         this.playlistTrackRepository = playlistTrackRepository;
         this.savedAlbumRepository = savedAlbumRepository;
+        this.savedArtistRepository = savedArtistRepository;
     }
 
     @Transactional(readOnly = true)
@@ -167,19 +173,99 @@ public class MetadataExploreService {
                 ))
                 .toList();
 
+        String resolvedBrowseId = upstream.browseId() != null && !upstream.browseId().isBlank()
+                ? upstream.browseId().trim()
+                : browseId.trim();
+        boolean saved = savedArtistRepository.existsByUserIdAndBrowseId(userId, resolvedBrowseId);
+
         return new ArtistDetailResponse(
-                upstream.browseId(),
+                resolvedBrowseId,
                 upstream.name(),
                 upstream.description(),
                 upstream.subscribers(),
                 upstream.bannerUrl(),
                 upstream.thumbnailUrl(),
+                saved,
                 topSongs,
                 topSongs,
                 albums,
                 singles,
                 related
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<SavedArtistResponse> getSavedArtists(UUID userId) {
+        return savedArtistRepository.findByUserIdOrderBySavedAtDesc(userId).stream()
+                .map(SavedArtistResponse::from)
+                .toList();
+    }
+
+    @Transactional
+    public SavedArtistResponse saveArtist(UUID userId, String browseId) {
+        if (browseId == null || browseId.isBlank()) {
+            throw new BadRequestException("browseId must not be blank");
+        }
+        User owner = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        String trimmedId = browseId.trim();
+        FastApiArtistDetailResponseDto upstream = mediaEngineClient.getArtist(trimmedId);
+
+        String resolvedBrowseId = upstream.browseId() != null && !upstream.browseId().isBlank()
+                ? upstream.browseId().trim()
+                : trimmedId;
+        if (resolvedBrowseId.length() > 128) {
+            resolvedBrowseId = resolvedBrowseId.substring(0, 128);
+        }
+        String name = upstream.name() != null && !upstream.name().isBlank()
+                ? upstream.name().trim()
+                : "Artysta";
+        if (name.length() > 255) {
+            name = name.substring(0, 255);
+        }
+        String subscribers = upstream.subscribers() != null && !upstream.subscribers().isBlank()
+                ? upstream.subscribers().trim()
+                : null;
+        if (subscribers != null && subscribers.length() > 128) {
+            subscribers = subscribers.substring(0, 128);
+        }
+        String thumbnailUrl = upstream.thumbnailUrl() != null && !upstream.thumbnailUrl().isBlank()
+                ? upstream.thumbnailUrl().trim()
+                : (upstream.bannerUrl() != null && !upstream.bannerUrl().isBlank()
+                        ? upstream.bannerUrl().trim()
+                        : null);
+
+        final String finalBrowseId = resolvedBrowseId;
+        final String finalName = name;
+        final String finalSubscribers = subscribers;
+        final String finalThumb = thumbnailUrl;
+
+        SavedArtist entity = savedArtistRepository.findByUserIdAndBrowseId(userId, finalBrowseId)
+                .map(existing -> {
+                    existing.setName(finalName);
+                    existing.setSubscribers(finalSubscribers);
+                    existing.setThumbnailUrl(finalThumb);
+                    return existing;
+                })
+                .orElseGet(() -> new SavedArtist(
+                        owner,
+                        finalBrowseId,
+                        finalName,
+                        finalSubscribers,
+                        finalThumb
+                ));
+
+        SavedArtist saved = savedArtistRepository.save(entity);
+        return SavedArtistResponse.from(saved);
+    }
+
+    @Transactional
+    public void unsaveArtist(UUID userId, String browseId) {
+        if (browseId == null || browseId.isBlank()) {
+            throw new BadRequestException("browseId must not be blank");
+        }
+        savedArtistRepository.deleteByUserIdAndBrowseId(userId, browseId.trim());
     }
 
     @Transactional
@@ -240,6 +326,21 @@ public class MetadataExploreService {
         String resolvedBrowseId = upstream.browseId() != null && !upstream.browseId().isBlank()
                 ? upstream.browseId().trim()
                 : trimmedId;
+        if (resolvedBrowseId.length() > 128) {
+            resolvedBrowseId = resolvedBrowseId.substring(0, 128);
+        }
+        String artistBrowseId = upstream.artistBrowseId() != null && !upstream.artistBrowseId().isBlank()
+                ? upstream.artistBrowseId().trim()
+                : null;
+        if (artistBrowseId != null && artistBrowseId.length() > 128) {
+            artistBrowseId = artistBrowseId.substring(0, 128);
+        }
+        String releaseYear = upstream.year() != null && !upstream.year().isBlank()
+                ? upstream.year().trim()
+                : null;
+        if (releaseYear != null && releaseYear.length() > 32) {
+            releaseYear = releaseYear.substring(0, 32);
+        }
         String title = upstream.title() != null && !upstream.title().isBlank()
                 ? upstream.title().trim()
                 : "Album";
@@ -261,24 +362,31 @@ public class MetadataExploreService {
                         .orElse(null);
         int trackCount = upstream.trackCount() > 0 ? upstream.trackCount() : persistedTracks.size();
 
-        SavedAlbum entity = savedAlbumRepository.findByUserIdAndBrowseId(userId, resolvedBrowseId)
+        final String finalBrowseId = resolvedBrowseId;
+        final String finalTitle = title;
+        final String finalArtist = artist;
+        final String finalArtistBrowseId = artistBrowseId;
+        final String finalReleaseYear = releaseYear;
+        final String finalCoverUrl = coverUrl;
+
+        SavedAlbum entity = savedAlbumRepository.findByUserIdAndBrowseId(userId, finalBrowseId)
                 .map(existing -> {
-                    existing.setTitle(title);
-                    existing.setArtist(artist);
-                    existing.setArtistBrowseId(upstream.artistBrowseId());
-                    existing.setReleaseYear(upstream.year());
-                    existing.setCoverUrl(coverUrl);
+                    existing.setTitle(finalTitle);
+                    existing.setArtist(finalArtist);
+                    existing.setArtistBrowseId(finalArtistBrowseId);
+                    existing.setReleaseYear(finalReleaseYear);
+                    existing.setCoverUrl(finalCoverUrl);
                     existing.setTrackCount(trackCount);
                     return existing;
                 })
                 .orElseGet(() -> new SavedAlbum(
                         owner,
-                        resolvedBrowseId,
-                        title,
-                        artist,
-                        upstream.artistBrowseId(),
-                        upstream.year(),
-                        coverUrl,
+                        finalBrowseId,
+                        finalTitle,
+                        finalArtist,
+                        finalArtistBrowseId,
+                        finalReleaseYear,
+                        finalCoverUrl,
                         trackCount
                 ));
 

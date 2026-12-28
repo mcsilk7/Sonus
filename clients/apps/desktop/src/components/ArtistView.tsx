@@ -5,7 +5,7 @@ import {
   type PlaylistSummary,
   type Track,
 } from '@sonus/shared';
-import { ArrowLeft, Disc, Music, Play, Shuffle, Users } from 'lucide-react';
+import { ArrowLeft, BookmarkCheck, BookmarkPlus, Disc, Music, Play, Shuffle, Users } from 'lucide-react';
 import { apiClient, usePlayerStore } from '../lib/sonus';
 import type { ActiveView } from './Sidebar';
 import { TrackRow } from './TrackRow';
@@ -17,6 +17,7 @@ interface ArtistViewProps {
   onSelectView: (view: ActiveView) => void;
   onToggleLike: (track: Track) => Promise<void>;
   onAddToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  onNotify?: (message: string) => void;
 }
 
 export function ArtistView({
@@ -26,11 +27,14 @@ export function ArtistView({
   onSelectView,
   onToggleLike,
   onAddToPlaylist,
+  onNotify,
 }: ArtistViewProps) {
   const [artist, setArtist] = useState<ArtistDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandBio, setExpandBio] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+  const [savingArtist, setSavingArtist] = useState(false);
 
   const playQueue = usePlayerStore((s) => s.playQueue);
   const shuffle = usePlayerStore((s) => s.shuffle);
@@ -46,6 +50,7 @@ export function ArtistView({
       .then((res) => {
         if (active) {
           setArtist(res);
+          setIsSaved(Boolean(res.saved));
         }
       })
       .catch((err) => {
@@ -63,6 +68,30 @@ export function ArtistView({
       active = false;
     };
   }, [browseId]);
+
+  const handleToggleSaveArtist = async () => {
+    if (!artist || savingArtist) {
+      return;
+    }
+    setSavingArtist(true);
+    try {
+      if (isSaved) {
+        await apiClient.unsaveArtist(artist.browseId);
+        setIsSaved(false);
+        onNotify?.(`Usunięto artystę „${artist.name}” z zapisanych`);
+      } else {
+        await apiClient.saveArtist(artist.browseId);
+        setIsSaved(true);
+        onNotify?.(`Zapisano artystę „${artist.name}” w Twojej bibliotece`);
+      }
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : 'Nie udało się zaktualizować zapisu artysty'
+      );
+    } finally {
+      setSavingArtist(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -136,6 +165,22 @@ export function ArtistView({
               onClick={() => void playQueue(topTracks, 0)}
             >
               <Play size={16} fill="currentColor" /> Odtwórz popularne
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={savingArtist}
+              onClick={() => void handleToggleSaveArtist()}
+            >
+              {isSaved ? (
+                <>
+                  <BookmarkCheck size={15} color="#6BA36B" /> Zapisano w bibliotece
+                </>
+              ) : (
+                <>
+                  <BookmarkPlus size={15} /> {savingArtist ? 'Zapisywanie…' : 'Zapisz artystę'}
+                </>
+              )}
             </button>
             <button
               type="button"

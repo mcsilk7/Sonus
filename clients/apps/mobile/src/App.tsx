@@ -21,6 +21,7 @@ import {
   type PlaylistSummary,
   type RecommendedTrackItem,
   type SavedAlbum,
+  type SavedArtist,
   type SourceProvider,
   type Track,
 } from '@sonus/shared';
@@ -121,6 +122,7 @@ export function App(): React.JSX.Element {
   const [activeBrowseTitle, setActiveBrowseTitle] = useState<string | undefined>(undefined);
 
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
+  const [savedArtists, setSavedArtists] = useState<SavedArtist[]>([]);
   const [savedAlbums, setSavedAlbums] = useState<SavedAlbum[]>([]);
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
   const [history, setHistory] = useState<ListeningHistoryItem[]>([]);
@@ -196,15 +198,18 @@ export function App(): React.JSX.Element {
 
   const loadUserLibrary = useCallback(async () => {
     try {
-      const [plList, savedAlbList, likesRes, histRes, tracksRes, recRes] = await Promise.all([
-        mobileApiClient.listPlaylists().catch(() => [] as PlaylistSummary[]),
-        mobileApiClient.listSavedAlbums().catch(() => [] as SavedAlbum[]),
-        mobileApiClient.listLikes(0, 100).catch(() => null),
-        mobileApiClient.listHistory(0, 30).catch(() => null),
-        mobileApiClient.listTracks(undefined, 0, 50).catch(() => null),
-        mobileApiClient.getHomeRecommendations(20).catch(() => null),
-      ]);
+      const [plList, savedArtList, savedAlbList, likesRes, histRes, tracksRes, recRes] =
+        await Promise.all([
+          mobileApiClient.listPlaylists().catch(() => [] as PlaylistSummary[]),
+          mobileApiClient.listSavedArtists().catch(() => [] as SavedArtist[]),
+          mobileApiClient.listSavedAlbums().catch(() => [] as SavedAlbum[]),
+          mobileApiClient.listLikes(0, 100).catch(() => null),
+          mobileApiClient.listHistory(0, 30).catch(() => null),
+          mobileApiClient.listTracks(undefined, 0, 50).catch(() => null),
+          mobileApiClient.getHomeRecommendations(20).catch(() => null),
+        ]);
       setPlaylists(plList);
+      setSavedArtists(savedArtList);
       setSavedAlbums(savedAlbList);
       if (likesRes) {
         setLikedTracks(likesRes.items.map((i) => i.track));
@@ -229,6 +234,7 @@ export function App(): React.JSX.Element {
       void loadUserLibrary();
     } else if (!isAuthenticated) {
       setPlaylists([]);
+      setSavedArtists([]);
       setSavedAlbums([]);
       setLikedTracks([]);
       setHistory([]);
@@ -456,20 +462,6 @@ export function App(): React.JSX.Element {
     return Array.from(map.entries()).sort((a, b) => b[1].length - a[1].length);
   }, [catalogTracks]);
 
-  const albumsMap = useMemo(() => {
-    const map = new Map<string, { artist: string; coverUrl: string | null; tracks: Track[] }>();
-    for (const t of catalogTracks) {
-      const name = t.album?.trim() || `${t.artist} — Single`;
-      const existing = map.get(name);
-      if (existing) {
-        existing.tracks.push(t);
-      } else {
-        map.set(name, { artist: t.artist, coverUrl: t.coverUrl, tracks: [t] });
-      }
-    }
-    return Array.from(map.entries()).sort((a, b) => b[1].tracks.length - a[1].tracks.length);
-  }, [catalogTracks]);
-
   if (isBootstrapping) {
     return (
       <SafeAreaView style={styles.centerScreen}>
@@ -535,6 +527,7 @@ export function App(): React.JSX.Element {
             setOverlay('album');
           }}
           onToggleLike={handleToggleLike}
+          onArtistSavedChange={loadUserLibrary}
         />
       </>
     );
@@ -1347,39 +1340,54 @@ export function App(): React.JSX.Element {
                 </>
               ) : null}
 
-              {libraryFilter === 'artists'
-                ? artistsMap.map(([artistName, tracks], idx) => (
+              {libraryFilter === 'artists' ? (
+                savedArtists.length === 0 ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyCardText}>
+                      Brak zapisanych artystów. Otwórz profil artysty i kliknij „+ Zapisz artystę”.
+                    </Text>
+                  </View>
+                ) : (
+                  savedArtists.map((artist, idx) => (
                     <TouchableOpacity
-                      key={artistName}
+                      key={artist.browseId}
                       style={idx === 0 ? styles.libRowFirst : styles.libRow}
                       onPress={() => {
-                        setActiveCollection({
-                          kind: 'artist',
-                          title: artistName,
-                          subtitle: `Artysta · ${tracks.length} utworów`,
-                          tracks,
-                        });
-                        setOverlay('detail');
+                        setActiveBrowseId(artist.browseId);
+                        setOverlay('artist');
                       }}
                     >
                       <View style={[styles.libThumb, styles.libThumbRound]}>
-                        <Text style={styles.smallGlyph}>
-                          {artistName.slice(0, 1).toUpperCase()}
-                        </Text>
+                        {artist.thumbnailUrl ? (
+                          <Image source={{ uri: artist.thumbnailUrl }} style={styles.fillImg} />
+                        ) : (
+                          <Text style={styles.smallGlyph}>
+                            {artist.name.slice(0, 1).toUpperCase()}
+                          </Text>
+                        )}
                       </View>
                       <View style={styles.flexOne}>
                         <Text style={styles.recTitle} numberOfLines={1}>
-                          {artistName}
+                          {artist.name}
                         </Text>
-                        <Text style={styles.recSub}>Artysta · {tracks.length} utworów</Text>
+                        <Text style={styles.recSub} numberOfLines={1}>
+                          Artysta{artist.subscribers ? ` · ${artist.subscribers}` : ''}
+                        </Text>
                       </View>
                     </TouchableOpacity>
                   ))
-                : null}
+                )
+              ) : null}
 
               {libraryFilter === 'albums' ? (
-                <>
-                  {savedAlbums.map((saved, idx) => (
+                savedAlbums.length === 0 ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyCardText}>
+                      Brak zapisanych albumów. Otwórz dowolny album i kliknij „+ Zapisz album”.
+                    </Text>
+                  </View>
+                ) : (
+                  savedAlbums.map((saved, idx) => (
                     <TouchableOpacity
                       key={saved.browseId}
                       style={idx === 0 ? styles.libRowFirst : styles.libRow}
@@ -1400,46 +1408,13 @@ export function App(): React.JSX.Element {
                           {saved.title}
                         </Text>
                         <Text style={styles.recSub} numberOfLines={1}>
-                          Zapisany album · {saved.artist}
+                          Album · {saved.artist}
                           {saved.year ? ` · ${saved.year}` : ''}
                         </Text>
                       </View>
                     </TouchableOpacity>
-                  ))}
-
-                  {albumsMap.map(([albumName, data], idx) => (
-                    <TouchableOpacity
-                      key={albumName}
-                      style={
-                        savedAlbums.length === 0 && idx === 0 ? styles.libRowFirst : styles.libRow
-                      }
-                      onPress={() => {
-                        setActiveCollection({
-                          kind: 'album',
-                          title: albumName,
-                          subtitle: `Album · ${data.artist} · ${data.tracks.length} utworów`,
-                          coverUrl: data.coverUrl,
-                          tracks: data.tracks,
-                        });
-                        setOverlay('detail');
-                      }}
-                    >
-                      <View style={styles.libThumb}>
-                        {data.coverUrl ? (
-                          <Image source={{ uri: data.coverUrl }} style={styles.fillImg} />
-                        ) : (
-                          <Text style={styles.smallGlyph}>◎</Text>
-                        )}
-                      </View>
-                      <View style={styles.flexOne}>
-                        <Text style={styles.recTitle} numberOfLines={1}>
-                          {albumName}
-                        </Text>
-                        <Text style={styles.recSub}>Album · {data.artist}</Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </>
+                  ))
+                )
               ) : null}
             </ScrollView>
           </View>

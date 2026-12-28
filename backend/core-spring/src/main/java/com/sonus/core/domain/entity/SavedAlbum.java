@@ -78,6 +78,7 @@ public class SavedAlbum {
         this.releaseYear = releaseYear;
         this.coverUrl = coverUrl;
         this.trackCount = trackCount != null && trackCount >= 0 ? trackCount : 0;
+        this.savedAt = Instant.now();
     }
 
     @PrePersist

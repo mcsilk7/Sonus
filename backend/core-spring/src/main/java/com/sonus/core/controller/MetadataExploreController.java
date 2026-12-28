@@ -9,6 +9,7 @@ import com.sonus.core.dto.explore.MoodCategoriesResponse;
 import com.sonus.core.dto.explore.MoodPlaylistsResponse;
 import com.sonus.core.dto.explore.PopularPlaylistsResponse;
 import com.sonus.core.dto.explore.SavedAlbumResponse;
+import com.sonus.core.dto.explore.SavedArtistResponse;
 import com.sonus.core.dto.explore.SaveExplorePlaylistRequest;
 import com.sonus.core.dto.playlist.PlaylistDetailResponse;
 import com.sonus.core.security.SonusUserDetails;
@@ -43,12 +44,37 @@ public class MetadataExploreController {
         return ResponseEntity.ok(metadataExploreService.getTrackLyrics(trackId));
     }
 
+    @GetMapping("/artists/saved")
+    public ResponseEntity<List<SavedArtistResponse>> getSavedArtists(
+            @AuthenticationPrincipal SonusUserDetails principal
+    ) {
+        return ResponseEntity.ok(metadataExploreService.getSavedArtists(principal.getUserId()));
+    }
+
     @GetMapping("/artists/{browseId}")
     public ResponseEntity<ArtistDetailResponse> getArtist(
             @AuthenticationPrincipal SonusUserDetails principal,
             @PathVariable String browseId
     ) {
         return ResponseEntity.ok(metadataExploreService.getArtist(principal.getUserId(), browseId));
+    }
+
+    @PostMapping("/artists/{browseId}/save")
+    public ResponseEntity<SavedArtistResponse> saveArtist(
+            @AuthenticationPrincipal SonusUserDetails principal,
+            @PathVariable String browseId
+    ) {
+        SavedArtistResponse saved = metadataExploreService.saveArtist(principal.getUserId(), browseId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+
+    @DeleteMapping("/artists/{browseId}/save")
+    public ResponseEntity<Void> unsaveArtist(
+            @AuthenticationPrincipal SonusUserDetails principal,
+            @PathVariable String browseId
+    ) {
+        metadataExploreService.unsaveArtist(principal.getUserId(), browseId);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/albums/saved")

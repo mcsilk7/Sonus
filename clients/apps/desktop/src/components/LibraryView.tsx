@@ -1,6 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { PlaylistSummary, SavedAlbum, Track } from '@sonus/shared';
-import { BookmarkCheck, Disc3, Heart, Music, Trash2, User as UserIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { PlaylistSummary, SavedAlbum, SavedArtist } from '@sonus/shared';
+import {
+  BookmarkCheck,
+  Disc3,
+  Heart,
+  Music,
+  Trash2,
+  User as UserIcon,
+} from 'lucide-react';
 import { apiClient } from '../lib/sonus';
 import type { ActiveView } from './Sidebar';
 
@@ -16,11 +23,10 @@ interface LibraryViewProps {
 export function LibraryView({
   playlists,
   likedCount,
-  likedOverrides,
   onSelectView,
 }: LibraryViewProps) {
   const [tab, setTab] = useState<LibraryTab>('playlists');
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [savedArtists, setSavedArtists] = useState<SavedArtist[]>([]);
   const [savedAlbums, setSavedAlbums] = useState<SavedAlbum[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -29,15 +35,13 @@ export function LibraryView({
     const load = async () => {
       setLoading(true);
       try {
-        const [tracksRes, savedRes] = await Promise.all([
-          apiClient.listTracks(undefined, 0, 100).catch(() => null),
+        const [artistsRes, albumsRes] = await Promise.all([
+          apiClient.listSavedArtists().catch(() => [] as SavedArtist[]),
           apiClient.listSavedAlbums().catch(() => [] as SavedAlbum[]),
         ]);
         if (active) {
-          if (tracksRes) {
-            setTracks(tracksRes.items);
-          }
-          setSavedAlbums(savedRes);
+          setSavedArtists(artistsRes);
+          setSavedAlbums(albumsRes);
         }
       } catch {
         // Ignore gracefully
@@ -53,6 +57,16 @@ export function LibraryView({
     };
   }, []);
 
+  const handleUnsaveArtist = async (browseId: string) => {
+    setSavedArtists((prev) => prev.filter((a) => a.browseId !== browseId));
+    try {
+      await apiClient.unsaveArtist(browseId);
+    } catch {
+      const fresh = await apiClient.listSavedArtists().catch(() => [] as SavedArtist[]);
+      setSavedArtists(fresh);
+    }
+  };
+
   const handleUnsaveAlbum = async (browseId: string) => {
     setSavedAlbums((prev) => prev.filter((a) => a.browseId !== browseId));
     try {
@@ -62,44 +76,6 @@ export function LibraryView({
       setSavedAlbums(fresh);
     }
   };
-
-  const hydratedTracks = useMemo(
-    () =>
-      tracks.map((t) => ({
-        ...t,
-        liked: likedOverrides[t.id] ?? t.liked,
-      })),
-    [tracks, likedOverrides]
-  );
-
-  const artists = useMemo(() => {
-    const map = new Map<string, Track[]>();
-    for (const track of hydratedTracks) {
-      const key = track.artist || 'Nieznany artysta';
-      const arr = map.get(key) ?? [];
-      arr.push(track);
-      map.set(key, arr);
-    }
-    return Array.from(map.entries()).sort((a, b) => b[1].length - a[1].length);
-  }, [hydratedTracks]);
-
-  const albums = useMemo(() => {
-    const map = new Map<string, { artist: string; coverUrl: string | null; tracks: Track[] }>();
-    for (const track of hydratedTracks) {
-      const albumTitle = track.album?.trim() || `${track.artist} — Single`;
-      const existing = map.get(albumTitle);
-      if (existing) {
-        existing.tracks.push(track);
-      } else {
-        map.set(albumTitle, {
-          artist: track.artist,
-          coverUrl: track.coverUrl,
-          tracks: [track],
-        });
-      }
-    }
-    return Array.from(map.entries()).sort((a, b) => b[1].tracks.length - a[1].tracks.length);
-  }, [hydratedTracks]);
 
   return (
     <>
@@ -118,14 +94,14 @@ export function LibraryView({
             className={`pill ${tab === 'artists' ? 'active' : ''}`}
             onClick={() => setTab('artists')}
           >
-            Artyści
+            Artyści ({savedArtists.length})
           </button>
           <button
             type="button"
             className={`pill ${tab === 'albums' ? 'active' : ''}`}
             onClick={() => setTab('albums')}
           >
-            Albumy
+            Albumy ({savedAlbums.length})
           </button>
         </div>
       </div>
@@ -177,41 +153,60 @@ export function LibraryView({
       {tab === 'artists' && (
         <div className="library-list">
           {loading ? (
-            <div className="empty-state">Ładowanie artystów...</div>
-          ) : artists.length === 0 ? (
+            <div className="empty-state">Ładowanie zapisanych artystów...</div>
+          ) : savedArtists.length === 0 ? (
             <div className="empty-state">
-              <h3>Brak artystów w bibliotece</h3>
-              <p>Wyszukaj i odtwórz utwory, aby pojawili się tutaj Twoi artyści.</p>
+              <h3>Brak zapisanych artystów</h3>
+              <p>Otwórz profil dowolnego artysty i kliknij „Zapisz artystę”, aby dodać go do biblioteki.</p>
             </div>
           ) : (
-            artists.map(([artistName, artistTracks]) => {
-              const cover = artistTracks.find((t) => t.coverUrl)?.coverUrl;
-              return (
-                <button
-                  key={artistName}
-                  type="button"
-                  className="library-row"
-                  onClick={() =>
-                    onSelectView({
-                      type: 'collection',
-                      kind: 'artist',
-                      title: artistName,
-                      subtitle: `Artysta · ${artistTracks.length} ${artistTracks.length === 1 ? 'utwór' : 'utworów'}`,
-                      tracks: artistTracks,
-                    })
-                  }
+            savedArtists.map((artist) => (
+              <div
+                key={artist.browseId}
+                className="library-row"
+                style={{ cursor: 'pointer' }}
+                onClick={() => onSelectView({ type: 'artist', browseId: artist.browseId })}
+              >
+                <div className="library-thumb round">
+                  {artist.thumbnailUrl ? (
+                    <img src={artist.thumbnailUrl} alt={artist.name} />
+                  ) : (
+                    <UserIcon size={18} />
+                  )}
+                </div>
+                <div className="library-row-title">{artist.name}</div>
+                <div
+                  className="library-row-type"
+                  style={{ display: 'flex', alignItems: 'center', gap: 5 }}
                 >
-                  <div className="library-thumb round">
-                    {cover ? <img src={cover} alt={artistName} /> : <UserIcon size={18} />}
-                  </div>
-                  <div className="library-row-title">{artistName}</div>
-                  <div className="library-row-type">Artysta</div>
-                  <div className="library-row-meta">
-                    {artistTracks.length} {artistTracks.length === 1 ? 'utwór' : 'utworów'}
-                  </div>
-                </button>
-              );
-            })
+                  <BookmarkCheck size={13} color="#6BA36B" />
+                  <span>Artysta</span>
+                </div>
+                <div
+                  className="library-row-meta"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    gap: 10,
+                  }}
+                >
+                  <span>{artist.subscribers ?? 'Zapisano'}</span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ width: 26, height: 26 }}
+                    title="Usuń z zapisanych artystów"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleUnsaveArtist(artist.browseId);
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            ))
           )}
         </div>
       )}
@@ -219,100 +214,60 @@ export function LibraryView({
       {tab === 'albums' && (
         <div className="library-list">
           {loading ? (
-            <div className="empty-state">Ładowanie albumów...</div>
-          ) : savedAlbums.length === 0 && albums.length === 0 ? (
+            <div className="empty-state">Ładowanie zapisanych albumów...</div>
+          ) : savedAlbums.length === 0 ? (
             <div className="empty-state">
-              <h3>Brak albumów w bibliotece</h3>
-              <p>Otwórz dowolny album i kliknij „Zapisz album”, aby pojawił się tutaj.</p>
+              <h3>Brak zapisanych albumów</h3>
+              <p>Otwórz dowolny album i kliknij „Zapisz album”, aby dodać go do biblioteki.</p>
             </div>
           ) : (
-            <>
-              {savedAlbums.length > 0 && (
-                <>
-                  <div className="detail-kicker" style={{ padding: '4px 12px 2px' }}>
-                    ZAPISANE ALBUMY ({savedAlbums.length})
-                  </div>
-                  {savedAlbums.map((saved) => (
-                    <div
-                      key={saved.browseId}
-                      className="library-row"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() =>
-                        onSelectView({ type: 'album', browseId: saved.browseId })
-                      }
-                    >
-                      <div className="library-thumb">
-                        {saved.coverUrl ? (
-                          <img src={saved.coverUrl} alt={saved.title} />
-                        ) : (
-                          <Disc3 size={18} />
-                        )}
-                      </div>
-                      <div className="library-row-title">{saved.title}</div>
-                      <div className="library-row-type" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <BookmarkCheck size={13} color="#6BA36B" />
-                        <span>Album{saved.year ? ` · ${saved.year}` : ''}</span>
-                      </div>
-                      <div
-                        className="library-row-meta"
-                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}
-                      >
-                        <span>{saved.artist}</span>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ width: 26, height: 26 }}
-                          title="Usuń z zapisanych albumów"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleUnsaveAlbum(saved.browseId);
-                          }}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </>
-              )}
-
-              {albums.length > 0 && (
-                <>
-                  {savedAlbums.length > 0 && (
-                    <div className="detail-kicker" style={{ padding: '14px 12px 2px' }}>
-                      Z TWOICH UTWORÓW
-                    </div>
+            savedAlbums.map((saved) => (
+              <div
+                key={saved.browseId}
+                className="library-row"
+                style={{ cursor: 'pointer' }}
+                onClick={() => onSelectView({ type: 'album', browseId: saved.browseId })}
+              >
+                <div className="library-thumb">
+                  {saved.coverUrl ? (
+                    <img src={saved.coverUrl} alt={saved.title} />
+                  ) : (
+                    <Disc3 size={18} />
                   )}
-                  {albums.map(([albumName, data]) => (
-                    <button
-                      key={albumName}
-                      type="button"
-                      className="library-row"
-                      onClick={() =>
-                        onSelectView({
-                          type: 'collection',
-                          kind: 'album',
-                          title: albumName,
-                          subtitle: `${data.artist} · ${data.tracks.length} ${data.tracks.length === 1 ? 'utwór' : 'utworów'}`,
-                          tracks: data.tracks,
-                        })
-                      }
-                    >
-                      <div className="library-thumb">
-                        {data.coverUrl ? (
-                          <img src={data.coverUrl} alt={albumName} />
-                        ) : (
-                          <Disc3 size={18} />
-                        )}
-                      </div>
-                      <div className="library-row-title">{albumName}</div>
-                      <div className="library-row-type">Album</div>
-                      <div className="library-row-meta">{data.artist}</div>
-                    </button>
-                  ))}
-                </>
-              )}
-            </>
+                </div>
+                <div className="library-row-title">{saved.title}</div>
+                <div
+                  className="library-row-type"
+                  style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+                >
+                  <BookmarkCheck size={13} color="#6BA36B" />
+                  <span>Album{saved.year ? ` · ${saved.year}` : ''}</span>
+                </div>
+                <div
+                  className="library-row-meta"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    gap: 10,
+                  }}
+                >
+                  <span>{saved.artist}</span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ width: 26, height: 26 }}
+                    title="Usuń z zapisanych albumów"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleUnsaveAlbum(saved.browseId);
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            ))
           )}
         </div>
       )}

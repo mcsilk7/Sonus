@@ -26,6 +26,7 @@ import type {
   RecordPlayRequest,
   RegisterRequest,
   SavedAlbum,
+  SavedArtist,
   SaveExplorePlaylistRequest,
   SearchResponse,
   SearchSuggestionsResponse,
@@ -348,6 +349,22 @@ export class SonusApiClient {
 
   async getArtist(browseId: string): Promise<ArtistDetailResponse> {
     return this.request<ArtistDetailResponse>(`/artists/${encodeURIComponent(browseId)}`);
+  }
+
+  async listSavedArtists(): Promise<SavedArtist[]> {
+    return this.request<SavedArtist[]>('/artists/saved');
+  }
+
+  async saveArtist(browseId: string): Promise<SavedArtist> {
+    return this.request<SavedArtist>(`/artists/${encodeURIComponent(browseId)}/save`, {
+      method: 'POST',
+    });
+  }
+
+  async unsaveArtist(browseId: string): Promise<void> {
+    await this.request<void>(`/artists/${encodeURIComponent(browseId)}/save`, {
+      method: 'DELETE',
+    });
   }
 
   async getAlbum(browseId: string): Promise<AlbumDetailResponse> {

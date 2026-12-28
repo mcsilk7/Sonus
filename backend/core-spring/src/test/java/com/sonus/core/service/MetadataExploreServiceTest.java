@@ -18,6 +18,7 @@ import com.sonus.core.client.dto.FastApiSearchTrackDto;
 import com.sonus.core.domain.entity.Playlist;
 import com.sonus.core.domain.entity.PlaylistTrack;
 import com.sonus.core.domain.entity.SavedAlbum;
+import com.sonus.core.domain.entity.SavedArtist;
 import com.sonus.core.domain.entity.Track;
 import com.sonus.core.domain.entity.User;
 import com.sonus.core.domain.enums.SourceProvider;
@@ -26,12 +27,14 @@ import com.sonus.core.dto.explore.ArtistDetailResponse;
 import com.sonus.core.dto.explore.LyricsResponse;
 import com.sonus.core.dto.explore.PopularPlaylistsResponse;
 import com.sonus.core.dto.explore.SavedAlbumResponse;
+import com.sonus.core.dto.explore.SavedArtistResponse;
 import com.sonus.core.dto.explore.SaveExplorePlaylistRequest;
 import com.sonus.core.dto.playlist.PlaylistDetailResponse;
 import com.sonus.core.repository.LikedTrackRepository;
 import com.sonus.core.repository.PlaylistRepository;
 import com.sonus.core.repository.PlaylistTrackRepository;
 import com.sonus.core.repository.SavedAlbumRepository;
+import com.sonus.core.repository.SavedArtistRepository;
 import com.sonus.core.repository.TrackRepository;
 import com.sonus.core.repository.UserRepository;
 import java.time.Instant;
@@ -63,6 +66,8 @@ class MetadataExploreServiceTest {
     private PlaylistTrackRepository playlistTrackRepository;
     @Mock
     private SavedAlbumRepository savedAlbumRepository;
+    @Mock
+    private SavedArtistRepository savedArtistRepository;
 
     private MetadataExploreService service;
 
@@ -75,7 +80,8 @@ class MetadataExploreServiceTest {
                 userRepository,
                 playlistRepository,
                 playlistTrackRepository,
-                savedAlbumRepository
+                savedAlbumRepository,
+                savedArtistRepository
         );
     }
 
@@ -404,5 +410,44 @@ class MetadataExploreServiceTest {
         assertThat(result.artist()).isEqualTo("Daft Punk");
         assertThat(result.year()).isEqualTo("2013");
         assertThat(result.trackCount()).isEqualTo(13);
+    }
+
+    @Test
+    void shouldSaveUserArtist() {
+        UUID userId = UUID.randomUUID();
+        UUID savedArtistId = UUID.randomUUID();
+
+        User owner = new User("user@sonus.app", "sonus_fan", "hashed");
+        ReflectionTestUtils.setField(owner, "id", userId);
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(owner));
+        when(mediaEngineClient.getArtist("UC_DP")).thenReturn(
+                new FastApiArtistDetailResponseDto(
+                        "UC_DP",
+                        "Daft Punk",
+                        "Electronic duo",
+                        "5M",
+                        "https://img/banner.jpg",
+                        "https://img/thumb.jpg",
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of()
+                )
+        );
+        when(savedArtistRepository.findByUserIdAndBrowseId(userId, "UC_DP")).thenReturn(Optional.empty());
+        when(savedArtistRepository.save(any(SavedArtist.class))).thenAnswer(invocation -> {
+            SavedArtist artist = invocation.getArgument(0);
+            ReflectionTestUtils.setField(artist, "id", savedArtistId);
+            return artist;
+        });
+
+        SavedArtistResponse saved = service.saveArtist(userId, "UC_DP");
+
+        assertThat(saved.id()).isEqualTo(savedArtistId);
+        assertThat(saved.browseId()).isEqualTo("UC_DP");
+        assertThat(saved.name()).isEqualTo("Daft Punk");
+        assertThat(saved.subscribers()).isEqualTo("5M");
     }
 }

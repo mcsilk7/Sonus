@@ -274,11 +274,21 @@ export interface ArtistDetailResponse {
   subscribers: string | null;
   bannerUrl: string | null;
   thumbnailUrl: string | null;
+  saved?: boolean;
   topTracks?: EnrichedTrackItem[];
   topSongs: EnrichedTrackItem[];
   albums: ArtistAlbumItem[];
   singles: ArtistAlbumItem[];
   relatedArtists: RelatedArtistItem[];
+}
+
+export interface SavedArtist {
+  id: string;
+  browseId: string;
+  name: string;
+  subscribers: string | null;
+  thumbnailUrl: string | null;
+  savedAt: string;
 }
 
 export interface AlbumDetailResponse {

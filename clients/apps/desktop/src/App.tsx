@@ -351,6 +351,7 @@ export function App() {
               onSelectView={navigateToView}
               onToggleLike={handleToggleLike}
               onAddToPlaylist={handleAddToPlaylist}
+              onNotify={showToast}
             />
           )}
 

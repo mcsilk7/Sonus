@@ -9,6 +9,7 @@ public record ArtistDetailResponse(
         String subscribers,
         String bannerUrl,
         String thumbnailUrl,
+        boolean saved,
         List<EnrichedTrackItem> topTracks,
         List<EnrichedTrackItem> topSongs,
         List<ArtistAlbumItem> albums,
