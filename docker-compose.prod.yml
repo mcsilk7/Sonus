@@ -55,7 +55,7 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    mem_limit: 1g
+    mem_limit: ${POSTGRES_MEM_LIMIT:-768m}
     shm_size: 256m
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-sonus}
@@ -104,6 +104,49 @@ services:
     networks:
       - sonus-internal
 
+  # Optional PO Token Provider sidecar for yt-dlp anti-bot protection.
+  # Enable with: docker compose -f docker-compose.prod.yml --env-file .env.prod --profile pot-provider up -d
+  bgutil-pot-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:latest
+    container_name: sonus-pot-provider
+    profiles: ["pot-provider"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    expose:
+      - "4416"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4416/ping >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging: *default-logging
+    networks:
+      - sonus-internal
+
+  # Optional Cloudflare Tunnel sidecar — ideal for hosting on an old laptop at home
+  # behind NAT/CGNAT with dynamic IP (automatic HTTPS without opening router ports 80/443).
+  # Enable with: docker compose -f docker-compose.prod.yml --env-file .env.prod --profile tunnel up -d
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: sonus-cloudflared
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN must be set when using --profile tunnel}
+    depends_on:
+      core-spring:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - sonus-internal
+
   # Internal Media & AI HTTP API (search, streaming, metadata cache, recommendations).
   # Strictly internal — reachable only via core-spring with X-Internal-Api-Key.
   media-ai-fastapi:
@@ -115,7 +158,7 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    mem_limit: 1g
+    mem_limit: ${FASTAPI_MEM_LIMIT:-768m}
     expose:
       - "8000"
     depends_on:
@@ -138,8 +181,12 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY must be set in .env.prod}
       S3_PRESIGNED_URL_TTL_SECONDS: ${S3_PRESIGNED_URL_TTL_SECONDS:-3600}
       AUDIO_CACHE_DIR: /tmp/sonus-cache
+      YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
+      YTDLP_PROXY_URL: ${YTDLP_PROXY_URL:-}
+      YTDLP_POT_PROVIDER_URL: ${YTDLP_POT_PROVIDER_URL:-}
     volumes:
       - fastapi_cache:/tmp/sonus-cache
+      - ./secrets:/secrets:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 15s
@@ -212,7 +259,7 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    mem_limit: 1g
+    mem_limit: ${SPRING_MEM_LIMIT:-768m}
     expose:
       - "8080"
     depends_on:
