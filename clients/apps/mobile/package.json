@@ -7,6 +7,7 @@
     "start": "expo start --dev-client",
     "prebuild": "expo prebuild --platform android",
     "android": "expo run:android",
+    "android:release": "cd android && ./gradlew assembleRelease",
     "ios": "expo run:ios",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
