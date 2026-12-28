@@ -26,6 +26,8 @@ interface TrackRowProps {
   playlists?: PlaylistSummary[];
   onAddToPlaylist?: (playlistId: string, trackId: string) => void;
   onRemoveFromPlaylist?: (trackId: string) => void;
+  onOpenArtist?: () => void;
+  onOpenAlbum?: () => void;
   extraBadge?: { label: string; className: string } | null;
 }
 
@@ -37,6 +39,8 @@ export function TrackRow({
   playlists,
   onAddToPlaylist,
   onRemoveFromPlaylist,
+  onOpenArtist,
+  onOpenAlbum,
   extraBadge,
 }: TrackRowProps) {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
@@ -124,8 +128,39 @@ export function TrackRow({
       >
         <div className="track-title">{track.title}</div>
         <div className="track-artist">
-          {track.artist}
-          {track.album ? ` · ${track.album}` : ''}
+          {onOpenArtist ? (
+            <button
+              type="button"
+              className="link-inline"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenArtist();
+              }}
+            >
+              {track.artist}
+            </button>
+          ) : (
+            track.artist
+          )}
+          {track.album ? (
+            <>
+              {' · '}
+              {onOpenAlbum ? (
+                <button
+                  type="button"
+                  className="link-inline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenAlbum();
+                  }}
+                >
+                  {track.album}
+                </button>
+              ) : (
+                track.album
+              )}
+            </>
+          ) : null}
         </div>
       </div>
 

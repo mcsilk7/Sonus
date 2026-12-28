@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Image,
   SafeAreaView,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -10,25 +12,37 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import TrackPlayer, { useProgress } from 'react-native-track-player';
-import { formatDurationMs, formatProviderLabel, type Track } from '@sonus/shared';
+import {
+  findActiveLyricIndex,
+  formatDurationMs,
+  formatProviderLabel,
+  type LyricsResponse,
+  type Track,
+} from '@sonus/shared';
 import {
   handoffBackToPhone,
   mobileConnectClient,
   useMobileConnectStore,
 } from '../connect/connectManager';
-import { useMobileOfflineStore, useMobilePlayerStore } from '../lib/sonus';
+import {
+  mobileApiClient,
+  useMobileOfflineStore,
+  useMobilePlayerStore,
+} from '../lib/sonus';
 import { colors } from '../theme';
 
 interface PlayerScreenProps {
   onClose: () => void;
   onOpenDevices: () => void;
   onToggleLike: (track: Track) => Promise<void>;
+  onOpenArtist?: (browseId: string) => void;
 }
 
 export function PlayerScreen({
   onClose,
   onOpenDevices,
   onToggleLike,
+  onOpenArtist,
 }: PlayerScreenProps): React.JSX.Element {
   const localCurrentTrack = useMobilePlayerStore((s) => s.currentTrack);
   const playback = useMobilePlayerStore((s) => s.playback);
@@ -66,7 +80,10 @@ export function PlayerScreen({
   const isEffectiveOffline = !isOnline || manualOfflineMode;
   const isRemote = connectMode === 'remote';
 
-  const [showQueue, setShowQueue] = useState(false);
+  const [activePanel, setActivePanel] = useState<'cover' | 'lyrics' | 'queue'>('cover');
+  const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
+  const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const lyricsScrollRef = useRef<ScrollView | null>(null);
   const [barWidth, setBarWidth] = useState(1);
   const [volBarWidth, setVolBarWidth] = useState(1);
 
@@ -91,6 +108,43 @@ export function PlayerScreen({
       ? progress.duration * 1000
       : (currentTrack?.durationMs ?? 0);
   const ratio = durationMs > 0 ? Math.min(1, Math.max(0, positionMs / durationMs)) : 0;
+
+  useEffect(() => {
+    if (activePanel !== 'lyrics' || !currentTrack?.id || isEffectiveOffline) {
+      return;
+    }
+    let active = true;
+    setLoadingLyrics(true);
+    void mobileApiClient
+      .getTrackLyrics(currentTrack.id)
+      .then((res) => {
+        if (active) setLyrics(res);
+      })
+      .catch(() => {
+        if (active) setLyrics(null);
+      })
+      .finally(() => {
+        if (active) setLoadingLyrics(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activePanel, currentTrack?.id, isEffectiveOffline]);
+
+  const syncedLines = lyrics?.syncedLyrics ?? [];
+  const activeLyricIdx =
+    activePanel === 'lyrics' && lyrics?.hasTimestamps && syncedLines.length > 0
+      ? findActiveLyricIndex(syncedLines, positionMs)
+      : -1;
+
+  useEffect(() => {
+    if (activePanel === 'lyrics' && activeLyricIdx >= 0 && lyricsScrollRef.current) {
+      lyricsScrollRef.current.scrollTo({
+        y: Math.max(0, activeLyricIdx * 42 - 100),
+        animated: true,
+      });
+    }
+  }, [activePanel, activeLyricIdx]);
 
   const handleBarLayout = (e: LayoutChangeEvent) => {
     setBarWidth(Math.max(1, e.nativeEvent.layout.width));
@@ -268,17 +322,98 @@ export function PlayerScreen({
                 : currentTrack.album || formatProviderLabel(currentTrack.sourceProvider)}
             </Text>
           </View>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => setShowQueue((prev) => !prev)}
-          >
-            <Text style={[styles.topIcon, showQueue && { color: colors.accent }]}>☰</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() =>
+                setActivePanel((prev) => (prev === 'lyrics' ? 'cover' : 'lyrics'))
+              }
+            >
+              <Text
+                style={[
+                  styles.topIcon,
+                  { fontSize: 18 },
+                  activePanel === 'lyrics' && { color: colors.accent },
+                ]}
+              >
+                🎤
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() =>
+                setActivePanel((prev) => (prev === 'queue' ? 'cover' : 'queue'))
+              }
+            >
+              <Text style={[styles.topIcon, activePanel === 'queue' && { color: colors.accent }]}>
+                ☰
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {remoteBanner}
 
-        {showQueue ? (
+        {activePanel === 'lyrics' ? (
+          <View style={styles.queueWrap}>
+            <Text style={styles.queueHeading}>TEKST PIOSENKI</Text>
+            {isEffectiveOffline ? (
+              <Text style={styles.lyricsHint}>
+                Teksty piosenek wymagają połączenia z internetem.
+              </Text>
+            ) : loadingLyrics ? (
+              <ActivityIndicator color={colors.accent} style={{ marginTop: 28 }} />
+            ) : !lyrics || !lyrics.found ? (
+              <Text style={styles.lyricsHint}>
+                Brak dostępnego tekstu dla tego utworu.
+              </Text>
+            ) : lyrics.hasTimestamps && syncedLines.length > 0 ? (
+              <ScrollView
+                ref={lyricsScrollRef}
+                contentContainerStyle={{ paddingVertical: 14, gap: 10 }}
+              >
+                {syncedLines.map((line, idx) => {
+                  const isCurrentLine = idx === activeLyricIdx;
+                  return (
+                    <TouchableOpacity
+                      key={`${line.startTimeMs}-${idx}`}
+                      style={[
+                        styles.lyricLineBtn,
+                        isCurrentLine && styles.lyricLineActiveBox,
+                      ]}
+                      onPress={() => {
+                        if (isRemote) {
+                          mobileConnectClient.seek(line.startTimeMs);
+                        } else {
+                          void TrackPlayer.seekTo(line.startTimeMs / 1000);
+                        }
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.lyricLineText,
+                          isCurrentLine && styles.lyricLineTextActive,
+                        ]}
+                      >
+                        {line.text}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                {lyrics.source ? (
+                  <Text style={styles.lyricsSource}>{lyrics.source}</Text>
+                ) : null}
+              </ScrollView>
+            ) : (
+              <ScrollView contentContainerStyle={{ paddingVertical: 12 }}>
+                <Text style={styles.lyricsPlain}>{lyrics.plainLyrics}</Text>
+                {lyrics.source ? (
+                  <Text style={styles.lyricsSource}>{lyrics.source}</Text>
+                ) : null}
+              </ScrollView>
+            )}
+          </View>
+        ) : activePanel === 'queue' ? (
           <View style={styles.queueWrap}>
             <View style={styles.queueHeaderRow}>
               <Text style={styles.queueHeading}>KOLEJKA ({queue.length})</Text>
@@ -351,9 +486,26 @@ export function PlayerScreen({
                 <Text style={styles.trackTitle} numberOfLines={1}>
                   {currentTrack.title}
                 </Text>
-                <Text style={styles.trackArtist} numberOfLines={1}>
-                  {currentTrack.artist}
-                </Text>
+                <TouchableOpacity
+                  disabled={!currentTrack.artistBrowseId || !onOpenArtist}
+                  onPress={() => {
+                    if (currentTrack.artistBrowseId && onOpenArtist) {
+                      onOpenArtist(currentTrack.artistBrowseId);
+                    }
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.trackArtist,
+                      currentTrack.artistBrowseId && onOpenArtist
+                        ? { color: colors.accentSoftText }
+                        : undefined,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {currentTrack.artist}
+                  </Text>
+                </TouchableOpacity>
               </View>
               <TouchableOpacity
                 style={styles.iconBtn}
@@ -528,7 +680,7 @@ export function PlayerScreen({
 
               <TouchableOpacity
                 style={styles.pill}
-                onPress={() => setShowQueue(true)}
+                onPress={() => setActivePanel('queue')}
               >
                 <Text style={styles.pillText}>Kolejka ({queue.length})</Text>
               </TouchableOpacity>
@@ -857,5 +1009,41 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textDim,
     textAlign: 'center',
+  },
+  lyricsHint: {
+    fontSize: 14,
+    color: colors.textDim,
+    textAlign: 'center',
+    marginTop: 28,
+    lineHeight: 20,
+  },
+  lyricLineBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+  },
+  lyricLineActiveBox: {
+    backgroundColor: 'rgba(255, 106, 61, 0.14)',
+  },
+  lyricLineText: {
+    fontSize: 16,
+    lineHeight: 23,
+    color: colors.textMuted,
+    fontWeight: '500',
+  },
+  lyricLineTextActive: {
+    color: colors.textPrimary,
+    fontWeight: '700',
+    fontSize: 17,
+  },
+  lyricsPlain: {
+    fontSize: 15,
+    lineHeight: 24,
+    color: colors.textSecondary,
+  },
+  lyricsSource: {
+    marginTop: 18,
+    fontSize: 11,
+    color: colors.textSubtle,
   },
 });

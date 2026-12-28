@@ -1,7 +1,7 @@
-import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import type { PlaylistSummary, SourceProvider, Track } from '@sonus/shared';
 import { Search, X } from 'lucide-react';
-import { apiClient, usePlayerStore } from '../lib/sonus';
+import { apiClient, useOfflineStore, usePlayerStore } from '../lib/sonus';
 import { TrackRow } from './TrackRow';
 
 type ProviderFilter = 'ALL' | SourceProvider;
@@ -45,8 +45,53 @@ export function SearchView({
   const [searchedQuery, setSearchedQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [providerErrors, setProviderErrors] = useState<Record<string, string>>({});
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   const playTrack = usePlayerStore((s) => s.playTrack);
+  const isOnline = useOfflineStore((s) => s.isOnline);
+  const manualOfflineMode = useOfflineStore((s) => s.manualOfflineMode);
+  const isEffectiveOffline = !isOnline || manualOfflineMode;
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // Debounced 250ms search suggestions autocomplete
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (isEffectiveOffline || trimmed.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void apiClient
+        .getSearchSuggestions(trimmed)
+        .then((res) => {
+          if (active) {
+            setSuggestions(res.suggestions ?? []);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setSuggestions([]);
+          }
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, isEffectiveOffline]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const runSearch = async (rawQuery: string, activeFilter: ProviderFilter) => {
     const trimmed = rawQuery.trim();
@@ -82,7 +127,14 @@ export function SearchView({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    setShowSuggestions(false);
     void runSearch(query, filter);
+  };
+
+  const handleSelectSuggestion = (text: string) => {
+    setQuery(text);
+    setShowSuggestions(false);
+    void runSearch(text, filter);
   };
 
   const handleSelectFilter = (next: ProviderFilter) => {
@@ -106,28 +158,56 @@ export function SearchView({
       </div>
 
       <form className="search-bar-form" onSubmit={handleSubmit}>
-        <div className="search-bar-wrap">
-          <Search size={16} color="#8E8A99" />
-          <input
-            type="text"
-            placeholder="Utwory, artyści, playlisty…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {query && (
-            <button
-              type="button"
-              className="icon-btn"
-              style={{ width: 24, height: 24 }}
-              onClick={() => {
-                setQuery('');
-                setResults([]);
-                setSearchedQuery('');
+        <div className="search-autocomplete-anchor" ref={searchBoxRef}>
+          <div className="search-bar-wrap">
+            <Search size={16} color="#8E8A99" />
+            <input
+              type="text"
+              placeholder="Utwory, artyści, playlisty…"
+              value={query}
+              onFocus={() => setShowSuggestions(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setShowSuggestions(false);
+                }
               }}
-              aria-label="Wyczyść"
-            >
-              <X size={14} />
-            </button>
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setShowSuggestions(true);
+              }}
+            />
+            {query && (
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 24, height: 24 }}
+                onClick={() => {
+                  setQuery('');
+                  setResults([]);
+                  setSearchedQuery('');
+                  setSuggestions([]);
+                }}
+                aria-label="Wyczyść"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {showSuggestions && suggestions.length > 0 && (
+            <div className="search-suggestions-dropdown">
+              {suggestions.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className="search-suggestion-row"
+                  onClick={() => handleSelectSuggestion(item)}
+                >
+                  <Search size={13} color="#8E8A99" />
+                  <span>{item}</span>
+                </button>
+              ))}
+            </div>
           )}
         </div>
         <button

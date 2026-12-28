@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   formatDurationMs,
   formatProviderLabel,
@@ -12,7 +12,9 @@ import {
   CheckCircle2,
   Download,
   Heart,
+  ListMusic,
   Loader2,
+  Mic2,
   Music,
   Pause,
   Play,
@@ -30,8 +32,10 @@ import {
 } from 'lucide-react';
 import { requestImmediateAudioSeek } from '../lib/audioBridge';
 import { useOfflineStore, usePlayerStore } from '../lib/sonus';
+import { LyricsPanel } from './LyricsPanel';
 
 interface NowPlayingViewProps {
+  initialTab?: 'queue' | 'lyrics';
   activeCastDevice: DiscoveredDevice | null;
   isPlayingOnPhone: boolean;
   phoneDeviceName: string | null;
@@ -45,9 +49,12 @@ interface NowPlayingViewProps {
     payload?: Record<string, unknown>
   ) => Promise<void>;
   onGoToLibrary: () => void;
+  onOpenArtist?: (browseId: string) => void;
+  onOpenAlbum?: (browseId: string) => void;
 }
 
 export function NowPlayingView({
+  initialTab = 'queue',
   activeCastDevice,
   isPlayingOnPhone,
   phoneDeviceName,
@@ -58,7 +65,14 @@ export function NowPlayingView({
   onReclaimFromPhone,
   onSendPhoneCommand,
   onGoToLibrary,
+  onOpenArtist,
+  onOpenAlbum,
 }: NowPlayingViewProps) {
+  const [rightTab, setRightTab] = useState<'queue' | 'lyrics'>(initialTab);
+
+  useEffect(() => {
+    setRightTab(initialTab);
+  }, [initialTab]);
   const localCurrentTrack = usePlayerStore((s) => s.currentTrack);
   const localQueue = usePlayerStore((s) => s.queue);
   const localCurrentIndex = usePlayerStore((s) => s.currentIndex);
@@ -324,8 +338,35 @@ export function NowPlayingView({
             <div style={{ minWidth: 0, flex: 1 }}>
               <h1 className="now-playing-title">{currentTrack.title}</h1>
               <p className="now-playing-artist">
-                {currentTrack.artist}
-                {currentTrack.album ? ` · ${currentTrack.album}` : ''}
+                {currentTrack.artistBrowseId && onOpenArtist ? (
+                  <button
+                    type="button"
+                    className="link-inline"
+                    style={{ fontSize: 15 }}
+                    onClick={() => onOpenArtist(currentTrack.artistBrowseId!)}
+                  >
+                    {currentTrack.artist}
+                  </button>
+                ) : (
+                  currentTrack.artist
+                )}
+                {currentTrack.album ? (
+                  <>
+                    {' · '}
+                    {currentTrack.albumBrowseId && onOpenAlbum ? (
+                      <button
+                        type="button"
+                        className="link-inline"
+                        style={{ fontSize: 15 }}
+                        onClick={() => onOpenAlbum(currentTrack.albumBrowseId!)}
+                      >
+                        {currentTrack.album}
+                      </button>
+                    ) : (
+                      currentTrack.album
+                    )}
+                  </>
+                ) : null}
               </p>
             </div>
 
@@ -505,60 +546,81 @@ export function NowPlayingView({
           </div>
         </section>
 
-        {/* Right Column: Live Queue */}
+        {/* Right Column: Live Queue & Synchronized Lyrics Tabs */}
         <aside className="now-playing-queue">
-          <div className="now-playing-queue-header">
-            <span>NASTĘPNE W KOLEJCE ({upNext.length})</span>
+          <div className="now-playing-tabs">
+            <button
+              type="button"
+              className={`now-playing-tab ${rightTab === 'queue' ? 'active' : ''}`}
+              onClick={() => setRightTab('queue')}
+            >
+              <ListMusic size={14} /> Kolejka ({upNext.length})
+            </button>
+            <button
+              type="button"
+              className={`now-playing-tab ${rightTab === 'lyrics' ? 'active' : ''}`}
+              onClick={() => setRightTab('lyrics')}
+            >
+              <Mic2 size={14} /> Tekst
+            </button>
           </div>
 
-          <div className="now-playing-queue-list">
-            {upNext.length === 0 ? (
-              <div className="now-playing-queue-empty">
-                {autoplayEnabled && !isEffectiveOffline
-                  ? 'Gdy utwór dobiegnie końca, Autoplay AI automatycznie dobierze kolejne pasujące piosenki.'
-                  : 'Brak kolejnych utworów w kolejce.'}
-              </div>
-            ) : (
-              upNext.map(({ track, idx }) => {
-                const itemCover = downloadedTracks[track.id]?.localCoverUri ?? track.coverUrl;
-                return (
-                  <div key={`${track.id}-${idx}`} className="queue-item">
-                    {itemCover ? (
-                      <img className="queue-cover-sm" src={itemCover} alt={track.title} />
-                    ) : (
-                      <div className="queue-cover-sm">
-                        <Music size={14} />
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className="queue-item-main"
-                      onClick={() => handleSelectQueueItem(track, idx)}
-                    >
-                      <div className="track-title" style={{ fontSize: 13 }}>
-                        {track.title}
-                      </div>
-                      <div className="track-artist" style={{ fontSize: 12 }}>
-                        {track.artist}
-                      </div>
-                    </button>
-                    <span className="time-label">{formatDurationMs(track.durationMs)}</span>
-                    {!isPlayingOnPhone && (
+          {rightTab === 'lyrics' ? (
+            <LyricsPanel
+              trackId={currentTrack.id}
+              positionMs={positionMs}
+              onSeek={handleSeek}
+            />
+          ) : (
+            <div className="now-playing-queue-list">
+              {upNext.length === 0 ? (
+                <div className="now-playing-queue-empty">
+                  {autoplayEnabled && !isEffectiveOffline
+                    ? 'Gdy utwór dobiegnie końca, Autoplay AI automatycznie dobierze kolejne pasujące piosenki.'
+                    : 'Brak kolejnych utworów w kolejce.'}
+                </div>
+              ) : (
+                upNext.map(({ track, idx }) => {
+                  const itemCover = downloadedTracks[track.id]?.localCoverUri ?? track.coverUrl;
+                  return (
+                    <div key={`${track.id}-${idx}`} className="queue-item">
+                      {itemCover ? (
+                        <img className="queue-cover-sm" src={itemCover} alt={track.title} />
+                      ) : (
+                        <div className="queue-cover-sm">
+                          <Music size={14} />
+                        </div>
+                      )}
                       <button
                         type="button"
-                        className="icon-btn"
-                        style={{ width: 24, height: 24 }}
-                        title="Usuń z kolejki"
-                        onClick={() => removeFromQueue(idx)}
+                        className="queue-item-main"
+                        onClick={() => handleSelectQueueItem(track, idx)}
                       >
-                        <X size={13} />
+                        <div className="track-title" style={{ fontSize: 13 }}>
+                          {track.title}
+                        </div>
+                        <div className="track-artist" style={{ fontSize: 12 }}>
+                          {track.artist}
+                        </div>
                       </button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
+                      <span className="time-label">{formatDurationMs(track.durationMs)}</span>
+                      {!isPlayingOnPhone && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 24, height: 24 }}
+                          title="Usuń z kolejki"
+                          onClick={() => removeFromQueue(idx)}
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
         </aside>
       </div>
     </div>

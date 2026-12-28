@@ -14,6 +14,7 @@ import {
   ListMusic,
   Loader2,
   Maximize2,
+  Mic2,
   Minimize2,
   MonitorSpeaker,
   Music,
@@ -43,6 +44,7 @@ interface PlayerBarProps {
   queueOpen: boolean;
   isPlayerExpanded: boolean;
   onTogglePlayerExpanded: () => void;
+  onOpenLyrics: () => void;
   onToggleQueue: () => void;
   onToggleLike: (track: Track) => Promise<void>;
   connectAvailable: boolean;
@@ -71,6 +73,7 @@ export function PlayerBar({
   queueOpen,
   isPlayerExpanded,
   onTogglePlayerExpanded,
+  onOpenLyrics,
   onToggleQueue,
   onToggleLike,
   connectAvailable,
@@ -874,6 +877,16 @@ export function PlayerBar({
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            className="icon-btn"
+            title="Tekst piosenki (LRC)"
+            disabled={!displayedTrack}
+            onClick={onOpenLyrics}
+          >
+            <Mic2 size={16} />
+          </button>
 
           <button
             type="button"

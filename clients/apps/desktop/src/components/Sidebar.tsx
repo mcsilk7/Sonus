@@ -3,6 +3,7 @@ import type { PlaylistSummary, Track, User } from '@sonus/shared';
 import {
   Clock,
   CloudOff,
+  Compass,
   Disc3,
   Download,
   Home,
@@ -16,8 +17,11 @@ import { useOfflineStore, usePlayerStore } from '../lib/sonus';
 
 export type ActiveView =
   | { type: 'home' }
-  | { type: 'player' }
+  | { type: 'explore' }
+  | { type: 'player'; tab?: 'queue' | 'lyrics' }
   | { type: 'search'; initialQuery?: string }
+  | { type: 'artist'; browseId: string }
+  | { type: 'album'; browseId: string }
   | { type: 'library' }
   | { type: 'downloads' }
   | { type: 'settings' }
@@ -129,6 +133,17 @@ export function Sidebar({
           <span className="nav-item-left">
             <Home size={17} />
             <span className="nav-item-label">Start</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`nav-item ${activeView.type === 'explore' ? 'active' : ''}`}
+          onClick={() => onSelectView({ type: 'explore' })}
+        >
+          <span className="nav-item-left">
+            <Compass size={17} />
+            <span className="nav-item-label">Odkrywaj</span>
           </span>
         </button>
 

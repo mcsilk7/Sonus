@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { PlaylistSummary, Track } from '@sonus/shared';
 import { CloudOff } from 'lucide-react';
+import { AlbumView } from './components/AlbumView';
+import { ArtistView } from './components/ArtistView';
 import { AuthScreen } from './components/AuthScreen';
 import { CollectionView } from './components/CollectionView';
 import { DownloadedView } from './components/DownloadedView';
+import { ExploreView } from './components/ExploreView';
 import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
 import { LibraryView } from './components/LibraryView';
@@ -311,8 +314,42 @@ export function App() {
             />
           )}
 
+          {activeView.type === 'explore' && (
+            <ExploreView
+              playlists={playlists}
+              likedOverrides={likedOverrides}
+              onSelectView={navigateToView}
+              onToggleLike={handleToggleLike}
+              onAddToPlaylist={handleAddToPlaylist}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeView.type === 'artist' && (
+            <ArtistView
+              browseId={activeView.browseId}
+              playlists={playlists}
+              likedOverrides={likedOverrides}
+              onSelectView={navigateToView}
+              onToggleLike={handleToggleLike}
+              onAddToPlaylist={handleAddToPlaylist}
+            />
+          )}
+
+          {activeView.type === 'album' && (
+            <AlbumView
+              browseId={activeView.browseId}
+              playlists={playlists}
+              likedOverrides={likedOverrides}
+              onSelectView={navigateToView}
+              onToggleLike={handleToggleLike}
+              onAddToPlaylist={handleAddToPlaylist}
+            />
+          )}
+
           {activeView.type === 'player' && (
             <NowPlayingView
+              initialTab={activeView.tab ?? 'queue'}
               activeCastDevice={connectReceiver.activeCastDevice}
               isPlayingOnPhone={connectReceiver.isPlayingOnPhone}
               phoneDeviceName={connectReceiver.status?.connectedController?.deviceName ?? null}
@@ -323,6 +360,8 @@ export function App() {
               onReclaimFromPhone={connectReceiver.reclaimFromPhone}
               onSendPhoneCommand={connectReceiver.sendPhoneCommand}
               onGoToLibrary={() => navigateToView({ type: 'library' })}
+              onOpenArtist={(browseId) => navigateToView({ type: 'artist', browseId })}
+              onOpenAlbum={(browseId) => navigateToView({ type: 'album', browseId })}
             />
           )}
 
@@ -426,6 +465,7 @@ export function App() {
         queueOpen={queueOpen}
         isPlayerExpanded={activeView.type === 'player'}
         onTogglePlayerExpanded={togglePlayerView}
+        onOpenLyrics={() => navigateToView({ type: 'player', tab: 'lyrics' })}
         onToggleQueue={() => setQueueOpen((prev) => !prev)}
         onToggleLike={handleToggleLike}
         connectAvailable={connectReceiver.isAvailable}

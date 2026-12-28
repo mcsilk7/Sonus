@@ -1,4 +1,4 @@
-import type { SourceProvider } from '../types';
+import type { EnrichedTrackItem, SourceProvider, SyncedLyricLine, Track } from '../types';
 
 export function formatDurationMs(durationMs: number | null | undefined): string {
   if (!durationMs || durationMs <= 0 || !Number.isFinite(durationMs)) {
@@ -58,4 +58,31 @@ export function formatBytes(bytes: number | null | undefined): string {
   }
   const decimals = unitIndex === 0 ? 0 : value >= 100 ? 0 : value >= 10 ? 1 : 2;
   return `${value.toFixed(decimals)} ${units[unitIndex]}`;
+}
+
+export function findActiveLyricIndex(
+  lines: SyncedLyricLine[],
+  positionMs: number
+): number {
+  if (!lines || lines.length === 0) {
+    return -1;
+  }
+  let active = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (positionMs >= lines[i].startTimeMs) {
+      active = i;
+    } else {
+      break;
+    }
+  }
+  return active;
+}
+
+export function unwrapEnrichedTrack(item: EnrichedTrackItem): Track {
+  return {
+    ...item.track,
+    liked: item.isLiked,
+    artistBrowseId: item.artistBrowseId ?? item.track.artistBrowseId ?? null,
+    albumBrowseId: item.albumBrowseId ?? item.track.albumBrowseId ?? null,
+  };
 }

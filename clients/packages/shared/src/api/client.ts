@@ -1,16 +1,23 @@
 import type {
+  AlbumDetailResponse,
   ApiErrorPayload,
+  ArtistDetailResponse,
   AuthResponse,
   AuthTokens,
   AutoplayRecommendationsResponse,
   AutoplayRequest,
   CreatePlaylistRequest,
   DownloadResponse,
+  ExploreChartsResponse,
+  ExplorePlaylistDetailResponse,
   HomeRecommendationsResponse,
   LikedTrackItem,
   LikeStatusResponse,
   ListeningHistoryItem,
   LoginRequest,
+  LyricsResponse,
+  MoodCategoriesResponse,
+  MoodPlaylistsResponse,
   PageResponse,
   PlaybackResponse,
   PlaylistDetail,
@@ -18,6 +25,7 @@ import type {
   RecordPlayRequest,
   RegisterRequest,
   SearchResponse,
+  SearchSuggestionsResponse,
   SourceProvider,
   SyncHistoryRequest,
   SyncHistoryResponse,
@@ -320,6 +328,52 @@ export class SonusApiClient {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rich Metadata & Explore (v1.4)
+  // ---------------------------------------------------------------------------
+
+  async getTrackLyrics(trackId: string): Promise<LyricsResponse> {
+    return this.request<LyricsResponse>(`/tracks/${trackId}/lyrics`);
+  }
+
+  async getSearchSuggestions(query: string): Promise<SearchSuggestionsResponse> {
+    const params = new URLSearchParams({ q: query });
+    return this.request<SearchSuggestionsResponse>(`/search/suggestions?${params.toString()}`);
+  }
+
+  async getArtist(browseId: string): Promise<ArtistDetailResponse> {
+    return this.request<ArtistDetailResponse>(`/artists/${encodeURIComponent(browseId)}`);
+  }
+
+  async getAlbum(browseId: string): Promise<AlbumDetailResponse> {
+    return this.request<AlbumDetailResponse>(`/albums/${encodeURIComponent(browseId)}`);
+  }
+
+  async getExploreCharts(country = 'PL'): Promise<ExploreChartsResponse> {
+    const params = new URLSearchParams({ country });
+    return this.request<ExploreChartsResponse>(`/explore/charts?${params.toString()}`);
+  }
+
+  async getExploreMoods(): Promise<MoodCategoriesResponse> {
+    return this.request<MoodCategoriesResponse>('/explore/moods');
+  }
+
+  async getExploreMoodPlaylists(moodParams: string): Promise<MoodPlaylistsResponse> {
+    return this.request<MoodPlaylistsResponse>(
+      `/explore/moods/${encodeURIComponent(moodParams)}`
+    );
+  }
+
+  async getExplorePlaylist(
+    playlistId: string,
+    limit = 50
+  ): Promise<ExplorePlaylistDetailResponse> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    return this.request<ExplorePlaylistDetailResponse>(
+      `/explore/playlists/${encodeURIComponent(playlistId)}?${params.toString()}`
+    );
   }
 
   // ---------------------------------------------------------------------------

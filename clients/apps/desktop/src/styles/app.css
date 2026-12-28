@@ -2600,6 +2600,359 @@ button:disabled {
   flex-shrink: 0;
 }
 
+/* ============================================================================
+   Sonus v1.4 — Lyrics (LRC), Autocomplete, Artist, Album & Explore
+   ============================================================================ */
+
+.link-inline {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.link-inline:hover {
+  color: var(--accent-soft);
+  text-decoration: underline;
+}
+
+.now-playing-tabs {
+  display: flex;
+  gap: 6px;
+  background: var(--bg-base);
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+}
+
+.now-playing-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  transition: background 0.14s, color 0.14s;
+}
+
+.now-playing-tab.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.lyrics-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 8px 4px 28px;
+  max-height: 520px;
+}
+
+.lyric-line {
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 500;
+  color: var(--text-subtle);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  transition: color 0.18s, transform 0.18s, background 0.18s;
+}
+
+.lyric-line:hover {
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.lyric-line.past {
+  color: var(--text-dim);
+}
+
+.lyric-line.active {
+  color: var(--text-primary);
+  font-size: 17px;
+  font-weight: 700;
+  background: var(--accent-surface);
+  border-left: 3px solid var(--accent);
+}
+
+.lyrics-plain {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.lyrics-source {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+
+.lyrics-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 44px 16px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+/* Search Autocomplete */
+.search-autocomplete-anchor {
+  position: relative;
+  flex: 1;
+}
+
+.search-suggestions-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-pill);
+  border-radius: var(--radius-lg);
+  padding: 6px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-suggestion-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: left;
+  transition: background 0.12s;
+}
+
+.search-suggestion-row:hover {
+  background: var(--bg-elevated);
+}
+
+/* Rich Artist, Album & Explore Views */
+.rich-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.artist-banner-hero {
+  position: relative;
+  border-radius: var(--radius-2xl);
+  overflow: hidden;
+  min-height: 220px;
+  background: linear-gradient(135deg, #2A2114 0%, var(--bg-surface) 70%);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: flex-end;
+}
+
+.artist-banner-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.42;
+}
+
+.artist-banner-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(20, 19, 26, 0.25) 0%, rgba(20, 19, 26, 0.92) 100%);
+}
+
+.artist-banner-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 22px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.artist-hero-name {
+  font-size: 36px;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.025em;
+  margin-top: 2px;
+}
+
+.artist-hero-subs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.artist-bio-card {
+  padding: 16px 18px;
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.artist-bio-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.artist-bio-text.expanded {
+  display: block;
+}
+
+.explore-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 14px;
+}
+
+.explore-media-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 12px;
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  transition: border-color 0.14s, transform 0.14s;
+}
+
+.explore-media-card:hover {
+  border-color: var(--border-pill);
+  transform: translateY(-2px);
+}
+
+.explore-media-thumb-btn {
+  width: 100%;
+  padding: 0;
+}
+
+.explore-media-thumb {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-subtle);
+  margin-bottom: 10px;
+}
+
+.explore-media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.explore-media-title {
+  width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explore-media-sub {
+  width: 100%;
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mood-chips-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.mood-category-tile {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-left-width: 4px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.mood-category-tile:hover,
+.mood-category-tile.active {
+  background: var(--bg-elevated);
+  border-color: var(--accent-border);
+  border-left-color: var(--accent);
+}
+
+.mood-playlists-panel {
+  margin-top: 16px;
+  padding: 18px;
+  border-radius: var(--radius-xl);
+  background: rgba(27, 26, 34, 0.72);
+  border: 1px solid var(--border-subtle);
+}
+
+.section-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.section-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0 0 12px;
+  letter-spacing: -0.01em;
+}
+
+.section-header-row .section-title {
+  margin-bottom: 0;
+}
+
+
+
 
 
 

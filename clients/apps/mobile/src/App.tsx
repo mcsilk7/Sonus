@@ -46,16 +46,26 @@ import {
   isNativeTrackLoading,
   loadAndPlayNativeTrack,
 } from './player/trackPlayerService';
+import { AlbumScreen, ArtistScreen } from './screens/ArtistAlbumScreens';
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
 import { DevicesModal } from './screens/DevicesModal';
 import { DownloadsScreen } from './screens/DownloadsScreen';
+import { ExploreScreen } from './screens/ExploreScreen';
 import { PlayerScreen } from './screens/PlayerScreen';
 import { ProfileScreen, SettingsScreen } from './screens/ProfileSettingsScreens';
 import { colors, moodTiles } from './theme';
 
-type MainTab = 'start' | 'search' | 'library' | 'player';
-type OverlayScreen = 'none' | 'player' | 'detail' | 'profile' | 'settings' | 'downloads';
+type MainTab = 'start' | 'explore' | 'search' | 'library' | 'player';
+type OverlayScreen =
+  | 'none'
+  | 'player'
+  | 'detail'
+  | 'profile'
+  | 'settings'
+  | 'downloads'
+  | 'artist'
+  | 'album';
 type LibraryFilter = 'playlists' | 'downloads' | 'artists' | 'albums';
 type SearchFilter = 'ALL' | SourceProvider;
 
@@ -99,6 +109,7 @@ export function App(): React.JSX.Element {
   const [overlay, setOverlay] = useState<OverlayScreen>('none');
   const [devicesModalVisible, setDevicesModalVisible] = useState(false);
   const [activeCollection, setActiveCollection] = useState<MobileCollection | null>(null);
+  const [activeBrowseId, setActiveBrowseId] = useState<string | null>(null);
 
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
@@ -115,8 +126,33 @@ export function App(): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [searchFilter, setSearchFilter] = useState<SearchFilter>('ALL');
   const [searchResults, setSearchResults] = useState<Track[]>([]);
+  const [searchSuggestions, setSearchSuggestions] = useState<string[]>([]);
   const [searchStatus, setSearchStatus] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+
+  // Debounced 250ms search suggestions autocomplete
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (isEffectiveOffline || tab !== 'search' || trimmed.length < 2) {
+      setSearchSuggestions([]);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      void mobileApiClient
+        .getSearchSuggestions(trimmed)
+        .then((res) => {
+          if (active) setSearchSuggestions(res.suggestions ?? []);
+        })
+        .catch(() => {
+          if (active) setSearchSuggestions([]);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query, tab, isEffectiveOffline]);
 
   useEffect(() => {
     const unsubNet = startMobileNetworkListener();
@@ -454,12 +490,54 @@ export function App(): React.JSX.Element {
           }}
           onOpenDevices={() => setDevicesModalVisible(true)}
           onToggleLike={handleToggleLike}
+          onOpenArtist={(browseId) => {
+            setActiveBrowseId(browseId);
+            setOverlay('artist');
+          }}
         />
         <DevicesModal
           visible={devicesModalVisible}
           username={user.username}
           userId={user.id}
           onClose={() => setDevicesModalVisible(false)}
+        />
+      </>
+    );
+  }
+
+  if (overlay === 'artist' && activeBrowseId) {
+    return (
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <ArtistScreen
+          browseId={activeBrowseId}
+          onBack={() => setOverlay('none')}
+          onOpenArtist={(nextId) => {
+            setActiveBrowseId(nextId);
+            setOverlay('artist');
+          }}
+          onOpenAlbum={(albumId) => {
+            setActiveBrowseId(albumId);
+            setOverlay('album');
+          }}
+          onToggleLike={handleToggleLike}
+        />
+      </>
+    );
+  }
+
+  if (overlay === 'album' && activeBrowseId) {
+    return (
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <AlbumScreen
+          browseId={activeBrowseId}
+          onBack={() => setOverlay('none')}
+          onOpenArtist={(artistId) => {
+            setActiveBrowseId(artistId);
+            setOverlay('artist');
+          }}
+          onToggleLike={handleToggleLike}
         />
       </>
     );
@@ -799,6 +877,21 @@ export function App(): React.JSX.Element {
           </ScrollView>
         ) : null}
 
+        {/* ===================== TAB: ODKRYWAJ (Explore v1.4) ===================== */}
+        {tab === 'explore' ? (
+          <ExploreScreen
+            onOpenArtist={(browseId) => {
+              setActiveBrowseId(browseId);
+              setOverlay('artist');
+            }}
+            onOpenCollection={(col) => {
+              setActiveCollection(col);
+              setOverlay('detail');
+            }}
+            onToggleLike={handleToggleLike}
+          />
+        ) : null}
+
         {/* ===================== TAB: SZUKAJ (06_Mobile_Wyszukiwarka) ===================== */}
         {tab === 'search' ? (
           <View style={styles.screenPad}>
@@ -813,13 +906,17 @@ export function App(): React.JSX.Element {
                 value={query}
                 onChangeText={setQuery}
                 returnKeyType="search"
-                onSubmitEditing={() => void runSearch(query, searchFilter)}
+                onSubmitEditing={() => {
+                  setSearchSuggestions([]);
+                  void runSearch(query, searchFilter);
+                }}
               />
               {query.length > 0 ? (
                 <TouchableOpacity
                   onPress={() => {
                     setQuery('');
                     setSearchResults([]);
+                    setSearchSuggestions([]);
                     setSearchStatus(null);
                   }}
                 >
@@ -827,6 +924,27 @@ export function App(): React.JSX.Element {
                 </TouchableOpacity>
               ) : null}
             </View>
+
+            {/* Debounced 250ms Autocomplete suggestions */}
+            {searchSuggestions.length > 0 && searchResults.length === 0 ? (
+              <View style={styles.suggestionsBox}>
+                {searchSuggestions.slice(0, 6).map((sugg) => (
+                  <TouchableOpacity
+                    key={sugg}
+                    style={styles.suggestionRow}
+                    onPress={() => {
+                      setQuery(sugg);
+                      setSearchSuggestions([]);
+                      void runSearch(sugg, searchFilter);
+                    }}
+                  >
+                    <Text style={styles.suggestionText} numberOfLines={1}>
+                      ⌕  {sugg}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
 
             <ScrollView
               horizontal
@@ -1315,6 +1433,14 @@ export function App(): React.JSX.Element {
 
         <TouchableOpacity
           style={styles.navItem}
+          onPress={() => setTab('explore')}
+        >
+          <Text style={[styles.navIcon, tab === 'explore' && styles.navActive]}>◎</Text>
+          <Text style={[styles.navLabel, tab === 'explore' && styles.navActive]}>Odkrywaj</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.navItem}
           onPress={() => setTab('search')}
         >
           <Text style={[styles.navIcon, tab === 'search' && styles.navActive]}>⌕</Text>
@@ -1728,5 +1854,23 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     minWidth: 24,
     textAlign: 'center',
+  },
+  suggestionsBox: {
+    backgroundColor: colors.bgSurface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.borderPill,
+    marginBottom: 10,
+    paddingVertical: 4,
+  },
+  suggestionRow: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderRow,
+  },
+  suggestionText: {
+    fontSize: 13,
+    color: colors.textPrimary,
   },
 });

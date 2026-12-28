@@ -48,7 +48,9 @@ export interface Track {
   externalId: string;
   title: string;
   artist: string;
+  artistBrowseId?: string | null;
   album: string | null;
+  albumBrowseId?: string | null;
   durationMs: number;
   coverUrl: string | null;
   sourceUrl: string | null;
@@ -213,4 +215,132 @@ export interface ApiErrorPayload {
   message: string;
   path?: string;
   validationErrors?: Record<string, string>;
+}
+
+// -----------------------------------------------------------------------------
+// Rich Metadata & Explore (v1.4)
+// -----------------------------------------------------------------------------
+
+export interface SyncedLyricLine {
+  startTimeMs: number;
+  endTimeMs: number | null;
+  text: string;
+}
+
+export interface LyricsResponse {
+  trackId: string;
+  externalId: string;
+  found: boolean;
+  hasTimestamps: boolean;
+  plainLyrics: string | null;
+  syncedLyrics: SyncedLyricLine[];
+  source: string | null;
+}
+
+export interface SearchSuggestionsResponse {
+  query: string;
+  suggestions: string[];
+}
+
+export interface EnrichedTrackItem {
+  track: Track;
+  sonusId: string;
+  isLiked: boolean;
+  artistBrowseId: string | null;
+  albumBrowseId: string | null;
+  rank: string | null;
+  trend: string | null;
+}
+
+export interface ArtistAlbumItem {
+  browseId: string;
+  title: string;
+  year: string | null;
+  thumbnailUrl: string | null;
+  type: string;
+}
+
+export interface RelatedArtistItem {
+  browseId: string;
+  name: string;
+  subscribers: string | null;
+  thumbnailUrl: string | null;
+}
+
+export interface ArtistDetailResponse {
+  browseId: string;
+  name: string;
+  description: string | null;
+  subscribers: string | null;
+  bannerUrl: string | null;
+  thumbnailUrl: string | null;
+  topSongs: EnrichedTrackItem[];
+  albums: ArtistAlbumItem[];
+  singles: ArtistAlbumItem[];
+  relatedArtists: RelatedArtistItem[];
+}
+
+export interface AlbumDetailResponse {
+  browseId: string;
+  title: string;
+  artist: string;
+  artistBrowseId: string | null;
+  year: string | null;
+  description: string | null;
+  trackCount: number;
+  duration: string | null;
+  coverUrl: string | null;
+  tracks: EnrichedTrackItem[];
+}
+
+export interface ChartArtistItem {
+  browseId: string;
+  name: string;
+  subscribers: string | null;
+  rank: string | null;
+  trend: string | null;
+  thumbnailUrl: string | null;
+}
+
+export interface ExploreChartsResponse {
+  country: string;
+  songs: EnrichedTrackItem[];
+  trending: EnrichedTrackItem[];
+  artists: ChartArtistItem[];
+}
+
+export interface MoodItem {
+  title: string;
+  params: string;
+}
+
+export interface MoodSection {
+  title: string;
+  items: MoodItem[];
+}
+
+export interface MoodCategoriesResponse {
+  sections: MoodSection[];
+}
+
+export interface MoodPlaylistItem {
+  playlistId: string;
+  title: string;
+  description: string | null;
+  author: string | null;
+  thumbnailUrl: string | null;
+}
+
+export interface MoodPlaylistsResponse {
+  params: string;
+  playlists: MoodPlaylistItem[];
+}
+
+export interface ExplorePlaylistDetailResponse {
+  playlistId: string;
+  title: string;
+  description: string | null;
+  author: string | null;
+  coverUrl: string | null;
+  tracks: EnrichedTrackItem[];
 }
