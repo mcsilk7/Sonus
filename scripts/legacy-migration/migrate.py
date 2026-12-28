@@ -9,7 +9,7 @@ import re
 import sys
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -789,12 +789,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.require_all_audio:
             logger.error("Aborting because --require-all-audio was specified.")
-            print(json.dumps(report.__dict__, indent=2, ensure_ascii=False))
+            print(json.dumps(asdict(report), indent=2, ensure_ascii=False))
             return 1
 
     if args.dry_run:
         logger.info("Dry-run enabled: skipping R2 upload and target database writes.")
-        print(json.dumps(report.__dict__, indent=2, ensure_ascii=False))
+        print(json.dumps(asdict(report), indent=2, ensure_ascii=False))
         return 0
 
     uploader = R2StorageUploader(
@@ -825,7 +825,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     logger.info("Migration completed successfully.")
-    print(json.dumps(report.__dict__, indent=2, ensure_ascii=False))
+    print(json.dumps(asdict(report), indent=2, ensure_ascii=False))
     return 0
 
 
