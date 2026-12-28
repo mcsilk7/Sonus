@@ -13,6 +13,8 @@ import {
   Laptop,
   ListMusic,
   Loader2,
+  Maximize2,
+  Minimize2,
   MonitorSpeaker,
   Music,
   Pause,
@@ -39,6 +41,8 @@ import { playerStore, useOfflineStore, usePlayerStore } from '../lib/sonus';
 
 interface PlayerBarProps {
   queueOpen: boolean;
+  isPlayerExpanded: boolean;
+  onTogglePlayerExpanded: () => void;
   onToggleQueue: () => void;
   onToggleLike: (track: Track) => Promise<void>;
   connectAvailable: boolean;
@@ -65,6 +69,8 @@ interface PlayerBarProps {
 
 export function PlayerBar({
   queueOpen,
+  isPlayerExpanded,
+  onTogglePlayerExpanded,
   onToggleQueue,
   onToggleLike,
   connectAvailable,
@@ -467,33 +473,40 @@ export function PlayerBar({
           }}
         />
 
-        {/* Left: Now Playing */}
+        {/* Left: Now Playing (click cover or title to open full Desktop Player) */}
         <div className="player-now">
-          {displayedCoverSrc ? (
-            <img
-              className="player-cover"
-              src={displayedCoverSrc}
-              alt={displayedTrack?.title ?? 'Okładka'}
-            />
-          ) : (
-            <div className="player-cover">
-              <Music size={20} />
+          <button
+            type="button"
+            className="player-now-trigger"
+            title={isPlayerExpanded ? 'Zamknij pełny odtwarzacz' : 'Otwórz pełny odtwarzacz'}
+            onClick={onTogglePlayerExpanded}
+          >
+            {displayedCoverSrc ? (
+              <img
+                className="player-cover"
+                src={displayedCoverSrc}
+                alt={displayedTrack?.title ?? 'Okładka'}
+              />
+            ) : (
+              <div className="player-cover">
+                <Music size={20} />
+              </div>
+            )}
+            <div className="track-meta" style={{ flex: 1 }}>
+              <div className="track-title" style={{ fontSize: 13 }}>
+                {displayedTrack ? displayedTrack.title : 'Nic nie jest odtwarzane'}
+              </div>
+              <div className="track-artist" style={{ fontSize: 12 }}>
+                {error && !isPlayingOnPhone ? (
+                  <span style={{ color: '#e5645a' }}>{error}</span>
+                ) : displayedTrack ? (
+                  displayedTrack.artist
+                ) : (
+                  'Wybierz utwór z biblioteki'
+                )}
+              </div>
             </div>
-          )}
-          <div className="track-meta" style={{ flex: 1 }}>
-            <div className="track-title" style={{ fontSize: 13 }}>
-              {displayedTrack ? displayedTrack.title : 'Nic nie jest odtwarzane'}
-            </div>
-            <div className="track-artist" style={{ fontSize: 12 }}>
-              {error && !isPlayingOnPhone ? (
-                <span style={{ color: '#e5645a' }}>{error}</span>
-              ) : displayedTrack ? (
-                displayedTrack.artist
-              ) : (
-                'Wybierz utwór z biblioteki'
-              )}
-            </div>
-          </div>
+          </button>
           {displayedTrack && (
             <button
               type="button"
@@ -869,6 +882,15 @@ export function PlayerBar({
             onClick={onToggleQueue}
           >
             <ListMusic size={17} />
+          </button>
+
+          <button
+            type="button"
+            className={`icon-btn ${isPlayerExpanded ? 'active' : ''}`}
+            title={isPlayerExpanded ? 'Zwiń odtwarzacz' : 'Pełny ekran odtwarzacza'}
+            onClick={onTogglePlayerExpanded}
+          >
+            {isPlayerExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
 
           <div className="volume-wrap">

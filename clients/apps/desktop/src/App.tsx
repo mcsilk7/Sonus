@@ -8,8 +8,10 @@ import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
 import { LibraryView } from './components/LibraryView';
 import { LikedView } from './components/LikedView';
+import { NowPlayingView } from './components/NowPlayingView';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistView } from './components/PlaylistView';
+import { ProfileView } from './components/ProfileView';
 import { QueueDrawer } from './components/QueueDrawer';
 import { SearchView } from './components/SearchView';
 import { SettingsView } from './components/SettingsView';
@@ -43,6 +45,7 @@ export function App() {
   const isEffectiveOffline = !isOnline || manualOfflineMode;
 
   const [activeView, setActiveView] = useState<ActiveView>({ type: 'home' });
+  const [previousView, setPreviousView] = useState<ActiveView>({ type: 'home' });
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
   const [likedCount, setLikedCount] = useState(0);
   const [searchResults, setSearchResults] = useState<Track[]>([]);
@@ -85,6 +88,28 @@ export function App() {
       clearOfflineError();
     }
   }, [offlineError, clearOfflineError, showToast]);
+
+  const navigateToView = useCallback(
+    (next: ActiveView) => {
+      setActiveView((curr) => {
+        if (next.type === 'player' && curr.type !== 'player') {
+          setPreviousView(curr);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const togglePlayerView = useCallback(() => {
+    setActiveView((curr) => {
+      if (curr.type === 'player') {
+        return previousView.type === 'player' ? { type: 'home' } : previousView;
+      }
+      setPreviousView(curr);
+      return { type: 'player' };
+    });
+  }, [previousView]);
 
   const handleToggleOfflineMode = useCallback(async () => {
     const next = !manualOfflineMode;
@@ -228,7 +253,7 @@ export function App() {
           activeView={activeView}
           playlists={playlists}
           isSonusConnectActive={isSonusConnectActive}
-          onSelectView={setActiveView}
+          onSelectView={navigateToView}
           onCreatePlaylist={handleCreatePlaylist}
           onToggleOfflineMode={handleToggleOfflineMode}
           onLogout={handleLogout}
@@ -286,6 +311,21 @@ export function App() {
             />
           )}
 
+          {activeView.type === 'player' && (
+            <NowPlayingView
+              activeCastDevice={connectReceiver.activeCastDevice}
+              isPlayingOnPhone={connectReceiver.isPlayingOnPhone}
+              phoneDeviceName={connectReceiver.status?.connectedController?.deviceName ?? null}
+              phonePlaybackState={connectReceiver.phonePlaybackState}
+              onBack={togglePlayerView}
+              onToggleLike={handleToggleLike}
+              onStopCasting={connectReceiver.stopCasting}
+              onReclaimFromPhone={connectReceiver.reclaimFromPhone}
+              onSendPhoneCommand={connectReceiver.sendPhoneCommand}
+              onGoToLibrary={() => navigateToView({ type: 'library' })}
+            />
+          )}
+
           {activeView.type === 'downloads' && (
             <DownloadedView
               playlists={playlists}
@@ -299,6 +339,16 @@ export function App() {
             <SettingsView
               isSonusConnectActive={isSonusConnectActive}
               onNotify={showToast}
+            />
+          )}
+
+          {activeView.type === 'profile' && (
+            <ProfileView
+              user={user}
+              playlists={playlists}
+              likedCount={likedCount}
+              onSelectView={navigateToView}
+              onLogout={handleLogout}
             />
           )}
 
@@ -367,11 +417,15 @@ export function App() {
           )}
         </main>
 
-        {queueOpen && <QueueDrawer onClose={() => setQueueOpen(false)} />}
+        {queueOpen && activeView.type !== 'player' && (
+          <QueueDrawer onClose={() => setQueueOpen(false)} />
+        )}
       </div>
 
       <PlayerBar
         queueOpen={queueOpen}
+        isPlayerExpanded={activeView.type === 'player'}
+        onTogglePlayerExpanded={togglePlayerView}
         onToggleQueue={() => setQueueOpen((prev) => !prev)}
         onToggleLike={handleToggleLike}
         connectAvailable={connectReceiver.isAvailable}

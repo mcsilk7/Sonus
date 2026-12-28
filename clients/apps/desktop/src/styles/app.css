@@ -2081,4 +2081,525 @@ button:disabled {
   border: 1px solid var(--border-pill);
 }
 
+/* ============================================================================
+   Desktop Full-Screen Player (NowPlayingView)
+   ============================================================================ */
+
+.player-now-trigger {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border-radius: var(--radius-sm);
+  padding: 4px 6px 4px 0;
+  transition: opacity 0.14s;
+}
+
+.player-now-trigger:hover {
+  opacity: 0.88;
+}
+
+.now-playing-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-height: 100%;
+}
+
+.now-playing-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.now-playing-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-subtle);
+}
+
+.now-playing-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.now-playing-output-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-surface);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.now-playing-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
+  gap: 32px;
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .now-playing-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.now-playing-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding: 28px 32px;
+  border-radius: var(--radius-2xl);
+  background: linear-gradient(180deg, rgba(42, 33, 20, 0.45) 0%, var(--bg-surface) 55%);
+  border: 1px solid var(--border-subtle);
+}
+
+.now-playing-art-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.now-playing-art-glow {
+  position: absolute;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 106, 61, 0.28) 0%, rgba(255, 106, 61, 0) 70%);
+  filter: blur(22px);
+  pointer-events: none;
+}
+
+.now-playing-art {
+  position: relative;
+  width: 280px;
+  height: 280px;
+  border-radius: 22px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-pill);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-subtle);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.now-playing-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.now-playing-empty-art {
+  width: 120px;
+  height: 120px;
+  border-radius: 24px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-subtle);
+  margin: 0 auto 14px;
+}
+
+.now-playing-meta-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.now-playing-title {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.now-playing-artist {
+  font-size: 15px;
+  color: var(--text-dim);
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.now-playing-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.now-playing-progress {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.now-playing-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.now-playing-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+
+.now-playing-play-btn {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  color: var(--bg-base);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s, background 0.15s;
+}
+
+.now-playing-play-btn:hover:not(:disabled) {
+  transform: scale(1.06);
+  background: #ffffff;
+}
+
+.now-playing-footer-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-row);
+  flex-wrap: wrap;
+}
+
+.now-playing-vol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.now-playing-queue {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-2xl);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 620px;
+}
+
+.now-playing-queue-header {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-subtle);
+}
+
+.now-playing-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.now-playing-queue-empty {
+  font-size: 13px;
+  color: var(--text-dim);
+  line-height: 1.5;
+  padding: 12px 0;
+}
+
+/* ============================================================================
+   Desktop User Profile View (ProfileView)
+   ============================================================================ */
+
+.sidebar-user-btn {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 6px;
+  margin: -6px;
+  border-radius: var(--radius-md);
+  transition: background 0.14s;
+}
+
+.sidebar-user-btn:hover,
+.sidebar-user-btn.active {
+  background: var(--bg-surface);
+}
+
+.profile-page {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  max-width: 980px;
+}
+
+.profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 26px 28px;
+  border-radius: var(--radius-2xl);
+  background: linear-gradient(135deg, rgba(42, 33, 20, 0.72) 0%, var(--bg-surface) 60%);
+  border: 1px solid var(--accent-border);
+  flex-wrap: wrap;
+}
+
+.profile-avatar-xl {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: var(--accent-surface);
+  border: 2px solid var(--accent);
+  color: var(--text-primary);
+  font-size: 38px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.profile-hero-meta {
+  flex: 1;
+  min-width: 200px;
+}
+
+.profile-name {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+  margin-top: 2px;
+}
+
+.profile-email {
+  font-size: 14px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+.profile-joined {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--accent-soft);
+}
+
+.profile-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.profile-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+
+.profile-stat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 18px 20px;
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  transition: border-color 0.14s, transform 0.14s;
+}
+
+.profile-stat-card:hover {
+  border-color: var(--border-pill);
+  transform: translateY(-2px);
+}
+
+.profile-stat-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.profile-stat-icon.liked {
+  background: var(--accent-surface);
+  color: var(--accent);
+}
+
+.profile-stat-val {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-stat-label {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.profile-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-empty-note {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.profile-artists-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 14px;
+}
+
+.profile-artist-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 12px;
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  text-align: center;
+  transition: border-color 0.14s, transform 0.14s;
+}
+
+.profile-artist-card:hover {
+  border-color: var(--border-pill);
+  transform: translateY(-2px);
+}
+
+.profile-artist-avatar {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.profile-artist-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-artist-name {
+  width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-artist-sub {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.profile-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  transition: border-color 0.14s;
+}
+
+.profile-recent-row:hover {
+  border-color: var(--border-pill);
+}
+
+.profile-recent-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-subtle);
+  flex-shrink: 0;
+}
+
+.profile-recent-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-recent-play {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+
+
 

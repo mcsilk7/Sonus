@@ -3,6 +3,7 @@ import type { PlaylistSummary, Track, User } from '@sonus/shared';
 import {
   Clock,
   CloudOff,
+  Disc3,
   Download,
   Home,
   LogOut,
@@ -11,14 +12,16 @@ import {
   Search,
   Settings,
 } from 'lucide-react';
-import { useOfflineStore } from '../lib/sonus';
+import { useOfflineStore, usePlayerStore } from '../lib/sonus';
 
 export type ActiveView =
   | { type: 'home' }
+  | { type: 'player' }
   | { type: 'search'; initialQuery?: string }
   | { type: 'library' }
   | { type: 'downloads' }
   | { type: 'settings' }
+  | { type: 'profile' }
   | { type: 'likes' }
   | { type: 'history' }
   | { type: 'playlist'; playlistId: string }
@@ -55,6 +58,7 @@ export function Sidebar({
   const downloadedTracks = useOfflineStore((s) => s.downloadedTracks);
   const downloadedPlaylists = useOfflineStore((s) => s.downloadedPlaylists);
   const downloadQueue = useOfflineStore((s) => s.downloadQueue);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
 
   const isEffectiveOffline = !isOnline || manualOfflineMode;
   const downloadedCount = Object.keys(downloadedTracks).length;
@@ -126,6 +130,18 @@ export function Sidebar({
             <Home size={17} />
             <span className="nav-item-label">Start</span>
           </span>
+        </button>
+
+        <button
+          type="button"
+          className={`nav-item ${activeView.type === 'player' ? 'active' : ''}`}
+          onClick={() => onSelectView({ type: 'player' })}
+        >
+          <span className="nav-item-left">
+            <Disc3 size={17} />
+            <span className="nav-item-label">Odtwarzacz</span>
+          </span>
+          {isPlaying && <span className="connect-live-dot" />}
         </button>
 
         <button
@@ -289,13 +305,20 @@ export function Sidebar({
       </button>
 
       <div className="sidebar-footer">
-        <div className="sidebar-user">
+        <button
+          type="button"
+          className={`sidebar-user sidebar-user-btn ${
+            activeView.type === 'profile' ? 'active' : ''
+          }`}
+          title="Otwórz profil użytkownika"
+          onClick={() => onSelectView({ type: 'profile' })}
+        >
           <div className="user-avatar-sm">{initials}</div>
           <div className="user-badge">
             <div className="user-badge-name">{user.username}</div>
             <div className="user-badge-email">{user.email}</div>
           </div>
-        </div>
+        </button>
         <button
           type="button"
           className="icon-btn"
