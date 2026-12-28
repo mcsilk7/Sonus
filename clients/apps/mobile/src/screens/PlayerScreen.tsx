@@ -30,6 +30,7 @@ import {
   useMobilePlayerStore,
 } from '../lib/sonus';
 import { colors } from '../theme';
+import { MonitorSpeakerIcon } from '../components/MonitorSpeakerIcon';
 
 interface PlayerScreenProps {
   onClose: () => void;
@@ -246,7 +247,10 @@ export function PlayerScreen({
               </Text>
             </View>
             <TouchableOpacity style={styles.iconBtn} onPress={onOpenDevices}>
-              <Text style={[styles.topIcon, isRemote && { color: colors.accent }]}>📡</Text>
+              <MonitorSpeakerIcon
+                size={20}
+                color={isRemote ? colors.accent : colors.textPrimary}
+              />
             </TouchableOpacity>
           </View>
 
@@ -653,9 +657,16 @@ export function PlayerScreen({
             {/* Bottom pills: Devices picker + Autoplay + Queue */}
             <View style={styles.pillsRow}>
               <TouchableOpacity
-                style={isRemote ? styles.pillAccent : styles.pill}
+                style={[
+                  isRemote ? styles.pillAccent : styles.pill,
+                  { flexDirection: 'row', alignItems: 'center', gap: 7 },
+                ]}
                 onPress={onOpenDevices}
               >
+                <MonitorSpeakerIcon
+                  size={14}
+                  color={isRemote ? colors.accentSoftText : colors.textSecondary}
+                />
                 <Text style={isRemote ? styles.pillAccentText : styles.pillText}>
                   {isRemote
                     ? `Odtwarzane na: ${receiverName || 'Komputer'}`

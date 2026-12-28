@@ -50,11 +50,8 @@ import {
   isNativeTrackLoading,
   loadAndPlayNativeTrack,
 } from './player/trackPlayerService';
-import {
-  AlbumScreen,
-  ArtistScreen,
-  ExplorePlaylistScreen,
-} from './screens/ArtistAlbumScreens';
+import { MonitorSpeakerIcon } from './components/MonitorSpeakerIcon';
+import { AlbumScreen, ArtistScreen, ExplorePlaylistScreen } from './screens/ArtistAlbumScreens';
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
 import { DevicesModal } from './screens/DevicesModal';
@@ -708,7 +705,10 @@ export function App(): React.JSX.Element {
                   style={[styles.avatarBtn, isRemote && styles.avatarBtnRemote]}
                   onPress={() => setDevicesModalVisible(true)}
                 >
-                  <Text style={styles.avatarBtnText}>📡</Text>
+                  <MonitorSpeakerIcon
+                    size={17}
+                    color={isRemote ? colors.accent : colors.textPrimary}
+                  />
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.avatarBtn}
@@ -1481,7 +1481,10 @@ export function App(): React.JSX.Element {
             style={styles.miniCtrl}
             onPress={() => setDevicesModalVisible(true)}
           >
-            <Text style={[styles.miniNextIcon, isRemote && { color: colors.accent }]}>📡</Text>
+            <MonitorSpeakerIcon
+              size={18}
+              color={isRemote ? colors.accent : colors.textSecondary}
+            />
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.miniCtrl}
