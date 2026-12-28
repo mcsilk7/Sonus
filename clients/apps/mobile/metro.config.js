@@ -23,6 +23,11 @@ config.resolver.extraNodeModules = {
   zustand: path.resolve(rootNodeModules, 'zustand'),
   'react-native-track-player': path.resolve(rootNodeModules, 'react-native-track-player'),
   'react-native-zeroconf': path.resolve(rootNodeModules, 'react-native-zeroconf'),
+  'expo-file-system': path.resolve(rootNodeModules, 'expo-file-system'),
+  '@react-native-community/netinfo': path.resolve(
+    rootNodeModules,
+    '@react-native-community/netinfo'
+  ),
   '@react-native-async-storage/async-storage': path.resolve(
     rootNodeModules,
     '@react-native-async-storage/async-storage'

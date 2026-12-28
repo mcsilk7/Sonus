@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
@@ -7,8 +7,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import type { User } from '@sonus/shared';
-import { useMobilePlayerStore } from '../lib/sonus';
+import { formatBytes, type User } from '@sonus/shared';
+import { useMobileConnectStore } from '../connect/connectManager';
+import { useMobileOfflineStore, useMobilePlayerStore } from '../lib/sonus';
 import { colors } from '../theme';
 
 interface ProfileScreenProps {
@@ -19,6 +20,7 @@ interface ProfileScreenProps {
   topArtists: string[];
   onBack: () => void;
   onOpenSettings: () => void;
+  onOpenDownloads?: () => void;
   onLogout: () => void;
 }
 
@@ -30,8 +32,10 @@ export function ProfileScreen({
   topArtists,
   onBack,
   onOpenSettings,
+  onOpenDownloads,
   onLogout,
 }: ProfileScreenProps): React.JSX.Element {
+  const storageUsage = useMobileOfflineStore((s) => s.storageUsage);
   const initial = (user.username || user.email || 'S').slice(0, 1).toUpperCase();
 
   return (
@@ -94,14 +98,18 @@ export function ProfileScreen({
 
         <View style={styles.block}>
           <Text style={styles.sectionLabel}>USTAWIENIA</Text>
+          {onOpenDownloads ? (
+            <TouchableOpacity style={styles.row} onPress={onOpenDownloads}>
+              <Text style={styles.rowLabel}>Pobrane utwory (Offline)</Text>
+              <Text style={styles.rowVal}>
+                {storageUsage.trackCount} · {formatBytes(storageUsage.totalBytes)} ›
+              </Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity style={styles.row} onPress={onOpenSettings}>
-            <Text style={styles.rowLabel}>Ustawienia odtwarzania</Text>
+            <Text style={styles.rowLabel}>Tryb Offline i ustawienia odtwarzania</Text>
             <Text style={styles.chev}>›</Text>
           </TouchableOpacity>
-          <View style={styles.row}>
-            <Text style={styles.rowLabel}>Jakość dźwięku</Text>
-            <Text style={styles.rowVal}>Wysoka (R2 / Stream)</Text>
-          </View>
           <TouchableOpacity style={[styles.row, styles.rowLast]} onPress={onLogout}>
             <Text style={styles.logoutText}>Wyloguj się</Text>
           </TouchableOpacity>
@@ -124,6 +132,64 @@ export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React
   const cycleRepeatMode = useMobilePlayerStore((s) => s.cycleRepeatMode);
   const toggleAutoplay = useMobilePlayerStore((s) => s.toggleAutoplay);
 
+  const connectMode = useMobileConnectStore((s) => s.mode);
+  const connectStatus = useMobileConnectStore((s) => s.status);
+  const isSonusConnectActive = connectMode === 'remote' || connectStatus === 'connected';
+
+  const isOnline = useMobileOfflineStore((s) => s.isOnline);
+  const manualOfflineMode = useMobileOfflineStore((s) => s.manualOfflineMode);
+  const storageUsage = useMobileOfflineStore((s) => s.storageUsage);
+  const pendingHistoryEvents = useMobileOfflineStore((s) => s.pendingHistoryEvents);
+  const isSyncingHistory = useMobileOfflineStore((s) => s.isSyncingHistory);
+  const setManualOfflineMode = useMobileOfflineStore((s) => s.setManualOfflineMode);
+  const syncPendingHistory = useMobileOfflineStore((s) => s.syncPendingHistory);
+  const clearAllDownloads = useMobileOfflineStore((s) => s.clearAllDownloads);
+  const refreshStorageUsage = useMobileOfflineStore((s) => s.refreshStorageUsage);
+
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    void refreshStorageUsage();
+  }, [refreshStorageUsage]);
+
+  const isEffectiveOffline = !isOnline || manualOfflineMode;
+  const audioPct =
+    storageUsage.totalBytes > 0
+      ? Math.round((storageUsage.audioBytes / storageUsage.totalBytes) * 100)
+      : 0;
+
+  const handleToggleOffline = async () => {
+    const next = !manualOfflineMode;
+    if (next && isSonusConnectActive) {
+      setNotice(
+        'Tryb Offline jest niedostępny, gdy aktywne jest połączenie Sonus Connect. Najpierw rozłącz urządzenie.'
+      );
+      return;
+    }
+    setNotice(null);
+    await setManualOfflineMode(next);
+  };
+
+  const handleSyncNow = async () => {
+    if (isEffectiveOffline) {
+      setNotice('Połącz się z internetem i wyłącz Tryb Offline, aby zsynchronizować historię.');
+      return;
+    }
+    const synced = await syncPendingHistory();
+    setNotice(
+      synced > 0
+        ? `Zsynchronizowano ${synced} odsłuchań offline z AI.`
+        : 'Brak zaległych odsłuchań do wysłania.'
+    );
+  };
+
+  const handleClearAll = async () => {
+    await clearAllDownloads();
+    setConfirmClear(false);
+    setNotice('Usunięto wszystkie pobrane pliki z pamięci telefonu.');
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
@@ -135,18 +201,114 @@ export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.sectionLabel}>ODTWARZANIE</Text>
+        {notice ? (
+          <View style={styles.noticeBox}>
+            <Text style={styles.noticeText}>{notice}</Text>
+          </View>
+        ) : null}
+
+        <Text style={styles.sectionLabel}>TRYB OFFLINE I PAMIĘĆ</Text>
+        <TouchableOpacity style={styles.row} onPress={() => void handleToggleOffline()}>
+          <View style={{ flex: 1, paddingRight: 12 }}>
+            <Text style={styles.rowLabel}>Tryb Offline</Text>
+            <Text style={styles.rowHint}>
+              {isSonusConnectActive
+                ? 'Niedostępny podczas aktywnego Sonus Connect'
+                : isOnline
+                  ? 'Sieć dostępna · graj tylko pobrane utwory'
+                  : 'Brak połączenia z internetem'}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.switchTrack,
+              manualOfflineMode ? styles.switchOn : styles.switchOff,
+              isSonusConnectActive && !manualOfflineMode && { opacity: 0.4 },
+            ]}
+          >
+            <View style={styles.knob} />
+          </View>
+        </TouchableOpacity>
+
+        <View style={styles.row}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.rowLabel}>Historia offline (AI)</Text>
+            <Text style={styles.rowHint}>
+              Oczekujące wpisy: {pendingHistoryEvents.length}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[
+              styles.inlineBtn,
+              (isSyncingHistory || isEffectiveOffline || pendingHistoryEvents.length === 0) && {
+                opacity: 0.45,
+              },
+            ]}
+            disabled={isSyncingHistory || isEffectiveOffline || pendingHistoryEvents.length === 0}
+            onPress={() => void handleSyncNow()}
+          >
+            <Text style={styles.inlineBtnText}>
+              {isSyncingHistory ? 'Wysyłanie…' : 'Synchronizuj'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.storageCard}>
+          <View style={styles.storageTop}>
+            <Text style={styles.rowLabel}>Zajęte miejsce</Text>
+            <Text style={styles.storageVal}>
+              {formatBytes(storageUsage.totalBytes)} ({storageUsage.trackCount})
+            </Text>
+          </View>
+          <View style={styles.storageBar}>
+            <View style={[styles.storageBarFill, { width: `${audioPct}%` }]} />
+          </View>
+          <Text style={styles.rowHint}>
+            Audio: {formatBytes(storageUsage.audioBytes)} · Okładki:{' '}
+            {formatBytes(storageUsage.coverBytes)}
+          </Text>
+
+          {!confirmClear ? (
+            <TouchableOpacity
+              style={[
+                styles.clearBtn,
+                storageUsage.totalBytes === 0 && { opacity: 0.45 },
+              ]}
+              disabled={storageUsage.totalBytes === 0}
+              onPress={() => setConfirmClear(true)}
+            >
+              <Text style={styles.clearBtnText}>Wyczyść pobrane</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.confirmRow}>
+              <TouchableOpacity
+                style={styles.inlineBtn}
+                onPress={() => setConfirmClear(false)}
+              >
+                <Text style={styles.inlineBtnText}>Anuluj</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.clearBtn}
+                onPress={() => void handleClearAll()}
+              >
+                <Text style={styles.clearBtnText}>Potwierdź usunięcie</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+
+        <Text style={[styles.sectionLabel, { marginTop: 22 }]}>ODTWARZANIE</Text>
         <TouchableOpacity style={styles.row} onPress={toggleAutoplay}>
           <Text style={styles.rowLabel}>Autoodtwarzanie (Autoplay AI)</Text>
           <View style={[styles.switchTrack, autoplayEnabled ? styles.switchOn : styles.switchOff]}>
-            <View style={[styles.knob, autoplayEnabled ? styles.knobOn : styles.knobOff]} />
+            <View style={styles.knob} />
           </View>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.row} onPress={toggleShuffle}>
           <Text style={styles.rowLabel}>Odtwarzanie losowe</Text>
           <View style={[styles.switchTrack, shuffle ? styles.switchOn : styles.switchOff]}>
-            <View style={[styles.knob, shuffle ? styles.knobOn : styles.knobOff]} />
+            <View style={styles.knob} />
           </View>
         </TouchableOpacity>
 
@@ -163,12 +325,8 @@ export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React
           <Text style={styles.rowVal}>Ciemny</Text>
         </View>
         <View style={styles.row}>
-          <Text style={styles.rowLabel}>Język</Text>
-          <Text style={styles.rowVal}>Polski</Text>
-        </View>
-        <View style={styles.row}>
           <Text style={styles.rowLabel}>O aplikacji</Text>
-          <Text style={styles.rowVal}>Sonus v1.1 AI</Text>
+          <Text style={styles.rowVal}>Sonus v1.3 Offline</Text>
         </View>
         <TouchableOpacity style={[styles.row, styles.rowLast]} onPress={onLogout}>
           <Text style={styles.logoutText}>Wyloguj się</Text>
@@ -197,6 +355,15 @@ const styles = StyleSheet.create({
   gearIcon: { fontSize: 20, color: colors.textPrimary },
   topTitle: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
   content: { paddingHorizontal: 24, paddingBottom: 48 },
+  noticeBox: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.accentSurface,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    marginBottom: 14,
+  },
+  noticeText: { fontSize: 12, color: colors.accentSoftText, lineHeight: 17 },
   profileHead: { alignItems: 'center', gap: 12, paddingVertical: 10 },
   avatarLg: {
     width: 96,
@@ -252,6 +419,7 @@ const styles = StyleSheet.create({
   },
   rowLast: { borderBottomWidth: 0 },
   rowLabel: { fontSize: 14, color: colors.textPrimary },
+  rowHint: { fontSize: 12, color: colors.textDim, marginTop: 2 },
   rowVal: { fontSize: 13, color: colors.textDim },
   chev: { fontSize: 18, color: colors.textSubtle },
   logoutText: { fontSize: 14, color: colors.danger, fontWeight: '600' },
@@ -270,6 +438,45 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     backgroundColor: colors.textPrimary,
   },
-  knobOn: {},
-  knobOff: {},
+  inlineBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.borderPill,
+  },
+  inlineBtnText: { fontSize: 12, color: colors.textSecondary, fontWeight: '600' },
+  storageCard: {
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    gap: 10,
+  },
+  storageTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  storageVal: { fontSize: 13, fontWeight: '700', color: colors.textPrimary },
+  storageBar: {
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.bgElevated,
+    overflow: 'hidden',
+  },
+  storageBarFill: { height: '100%', backgroundColor: colors.accent, borderRadius: 4 },
+  clearBtn: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: 'rgba(229,100,90,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(229,100,90,0.4)',
+  },
+  clearBtnText: { fontSize: 12, color: colors.danger, fontWeight: '700' },
+  confirmRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
 });

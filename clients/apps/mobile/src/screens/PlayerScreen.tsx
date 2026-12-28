@@ -16,7 +16,7 @@ import {
   mobileConnectClient,
   useMobileConnectStore,
 } from '../connect/connectManager';
-import { useMobilePlayerStore } from '../lib/sonus';
+import { useMobileOfflineStore, useMobilePlayerStore } from '../lib/sonus';
 import { colors } from '../theme';
 
 interface PlayerScreenProps {
@@ -54,6 +54,16 @@ export function PlayerScreen({
   const receiverName = useMobileConnectStore((s) => s.receiverName);
   const remoteState = useMobileConnectStore((s) => s.remoteState);
 
+  const isOnline = useMobileOfflineStore((s) => s.isOnline);
+  const manualOfflineMode = useMobileOfflineStore((s) => s.manualOfflineMode);
+  const downloadedTracks = useMobileOfflineStore((s) => s.downloadedTracks);
+  const downloadQueue = useMobileOfflineStore((s) => s.downloadQueue);
+  const downloadTrack = useMobileOfflineStore((s) => s.downloadTrack);
+  const cancelDownload = useMobileOfflineStore((s) => s.cancelDownload);
+  const removeDownloadedTrack = useMobileOfflineStore((s) => s.removeDownloadedTrack);
+  const resolvedAudioUrl = useMobilePlayerStore((s) => s.resolvedAudioUrl);
+
+  const isEffectiveOffline = !isOnline || manualOfflineMode;
   const isRemote = connectMode === 'remote';
 
   const [showQueue, setShowQueue] = useState(false);
@@ -211,6 +221,31 @@ export function PlayerScreen({
     );
   }
 
+  const currentDownloaded = currentTrack ? Boolean(downloadedTracks[currentTrack.id]) : false;
+  const currentDownloadTask = currentTrack ? downloadQueue[currentTrack.id] : undefined;
+  const currentArtworkUri = currentTrack
+    ? (downloadedTracks[currentTrack.id]?.localCoverUri ?? currentTrack.coverUrl)
+    : null;
+  const isPlayingLocalFile = Boolean(!isRemote && resolvedAudioUrl?.startsWith('file://'));
+
+  const handleToggleDownloadCurrent = () => {
+    if (!currentTrack) {
+      return;
+    }
+    if (currentDownloaded) {
+      void removeDownloadedTrack(currentTrack.id);
+      return;
+    }
+    if (
+      currentDownloadTask &&
+      (currentDownloadTask.status === 'queued' || currentDownloadTask.status === 'downloading')
+    ) {
+      void cancelDownload(currentTrack.id);
+      return;
+    }
+    void downloadTrack(currentTrack);
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.container}>
@@ -221,7 +256,11 @@ export function PlayerScreen({
           </TouchableOpacity>
           <View style={styles.topCenter}>
             <Text style={styles.topKicker}>
-              {isRemote ? 'TRYB PILOTA · SONUS CONNECT' : 'GRA Z KOLEJKI'}
+              {isRemote
+                ? 'TRYB PILOTA · SONUS CONNECT'
+                : isPlayingLocalFile
+                  ? 'GRA Z PAMIĘCI · OFFLINE'
+                  : 'GRA Z KOLEJKI'}
             </Text>
             <Text style={styles.topSource} numberOfLines={1}>
               {isRemote
@@ -298,15 +337,15 @@ export function PlayerScreen({
             {/* Centered artwork */}
             <View style={styles.artworkWrap}>
               <View style={[styles.artworkCard, isRemote && styles.artworkCardCompact]}>
-                {currentTrack.coverUrl ? (
-                  <Image source={{ uri: currentTrack.coverUrl }} style={styles.artworkImg} />
+                {currentArtworkUri ? (
+                  <Image source={{ uri: currentArtworkUri }} style={styles.artworkImg} />
                 ) : (
                   <Text style={styles.artworkGlyph}>♫</Text>
                 )}
               </View>
             </View>
 
-            {/* Track title, artist, and coral heart */}
+            {/* Track title, artist, download button, and coral heart */}
             <View style={styles.metaRow}>
               <View style={styles.metaTextWrap}>
                 <Text style={styles.trackTitle} numberOfLines={1}>
@@ -318,6 +357,30 @@ export function PlayerScreen({
               </View>
               <TouchableOpacity
                 style={styles.iconBtn}
+                disabled={isEffectiveOffline && !currentDownloaded}
+                onPress={handleToggleDownloadCurrent}
+              >
+                {currentDownloadTask &&
+                (currentDownloadTask.status === 'queued' ||
+                  currentDownloadTask.status === 'downloading') ? (
+                  <Text style={{ fontSize: 12, color: colors.accent, fontWeight: '700' }}>
+                    {currentDownloadTask.status === 'queued'
+                      ? '…'
+                      : `${currentDownloadTask.progress}%`}
+                  </Text>
+                ) : currentDownloaded ? (
+                  <Text style={{ fontSize: 18, color: colors.success, fontWeight: '700' }}>
+                    ✓
+                  </Text>
+                ) : (
+                  <Text style={{ fontSize: 18, color: colors.textSecondary, fontWeight: '700' }}>
+                    ↓
+                  </Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.iconBtn}
+                disabled={isEffectiveOffline}
                 onPress={() => void onToggleLike(currentTrack)}
               >
                 <Text style={styles.heartIcon}>{currentTrack.liked ? '♥' : '♡'}</Text>

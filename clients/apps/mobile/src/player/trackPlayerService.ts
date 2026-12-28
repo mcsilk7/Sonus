@@ -6,7 +6,7 @@ import TrackPlayer, {
   type Track as RNTrack,
 } from 'react-native-track-player';
 import type { Track } from '@sonus/shared';
-import { mobilePlayerStore } from '../lib/sonus';
+import { mobileOfflineStore, mobilePlayerStore } from '../lib/sonus';
 
 let playerInitialized = false;
 let loadGeneration = 0;
@@ -91,13 +91,21 @@ export async function loadAndPlayNativeTrack(
       return;
     }
 
+    // Always prefer local offline `file://` audio & cover artwork (for lock-screen controls!)
+    const offlineState = mobileOfflineStore.getState();
+    const localUri = await offlineState.getTrackLocalUri(track.id).catch(() => null);
+    const localCoverUri = offlineState.getTrackLocalCoverUri(track.id);
+    if (myGen !== loadGeneration) {
+      return;
+    }
+
     const rnTrack: RNTrack = {
       id: track.id,
-      url: audioUrl,
+      url: localUri ?? audioUrl,
       title: track.title,
       artist: track.artist,
       album: track.album ?? undefined,
-      artwork: track.coverUrl ?? undefined,
+      artwork: localCoverUri ?? track.coverUrl ?? undefined,
       duration: track.durationMs > 0 ? track.durationMs / 1000 : undefined,
     };
 

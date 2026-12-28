@@ -16,6 +16,7 @@ import {
   formatDurationMs,
   formatProviderLabel,
   formatRecommendationReason,
+  type DownloadedPlaylistRecord,
   type ListeningHistoryItem,
   type PlaylistSummary,
   type RecommendedTrackItem,
@@ -34,7 +35,10 @@ import {
 } from './connect/connectManager';
 import {
   mobileApiClient,
+  mobileOfflineStore,
+  startMobileNetworkListener,
   useMobileAuthStore,
+  useMobileOfflineStore,
   useMobilePlayerStore,
 } from './lib/sonus';
 import {
@@ -45,13 +49,14 @@ import {
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
 import { DevicesModal } from './screens/DevicesModal';
+import { DownloadsScreen } from './screens/DownloadsScreen';
 import { PlayerScreen } from './screens/PlayerScreen';
 import { ProfileScreen, SettingsScreen } from './screens/ProfileSettingsScreens';
 import { colors, moodTiles } from './theme';
 
 type MainTab = 'start' | 'search' | 'library' | 'player';
-type OverlayScreen = 'none' | 'player' | 'detail' | 'profile' | 'settings';
-type LibraryFilter = 'playlists' | 'artists' | 'albums';
+type OverlayScreen = 'none' | 'player' | 'detail' | 'profile' | 'settings' | 'downloads';
+type LibraryFilter = 'playlists' | 'downloads' | 'artists' | 'albums';
 type SearchFilter = 'ALL' | SourceProvider;
 
 export function App(): React.JSX.Element {
@@ -74,6 +79,18 @@ export function App(): React.JSX.Element {
   const remoteState = useMobileConnectStore((s) => s.remoteState);
   const connectNotice = useMobileConnectStore((s) => s.notice);
 
+  const isOnline = useMobileOfflineStore((s) => s.isOnline);
+  const manualOfflineMode = useMobileOfflineStore((s) => s.manualOfflineMode);
+  const downloadedTracks = useMobileOfflineStore((s) => s.downloadedTracks);
+  const downloadedPlaylists = useMobileOfflineStore((s) => s.downloadedPlaylists);
+  const downloadQueue = useMobileOfflineStore((s) => s.downloadQueue);
+  const pendingHistoryCount = useMobileOfflineStore((s) => s.pendingHistoryEvents.length);
+  const downloadTrack = useMobileOfflineStore((s) => s.downloadTrack);
+  const cancelDownload = useMobileOfflineStore((s) => s.cancelDownload);
+  const removeDownloadedTrack = useMobileOfflineStore((s) => s.removeDownloadedTrack);
+  const setManualOfflineMode = useMobileOfflineStore((s) => s.setManualOfflineMode);
+
+  const isEffectiveOffline = !isOnline || manualOfflineMode;
   const isRemote = connectMode === 'remote';
   const currentTrack = isRemote ? (remoteState?.currentTrack ?? null) : localCurrentTrack;
   const isPlaying = isRemote ? Boolean(remoteState?.isPlaying) : localIsPlaying;
@@ -102,8 +119,19 @@ export function App(): React.JSX.Element {
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
-    void bootstrap();
-    void ensureTrackPlayerSetup();
+    const unsubNet = startMobileNetworkListener();
+    void (async () => {
+      await mobileOfflineStore.getState().hydrate();
+      await ensureTrackPlayerSetup();
+      await bootstrap();
+      if (mobileOfflineStore.getState().isOfflineEffective()) {
+        setTab('library');
+        setLibraryFilter('downloads');
+      }
+    })();
+    return () => {
+      unsubNet();
+    };
   }, [bootstrap]);
 
   const loadHomeRecommendations = useCallback(async () => {
@@ -148,9 +176,9 @@ export function App(): React.JSX.Element {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && !isEffectiveOffline) {
       void loadUserLibrary();
-    } else {
+    } else if (!isAuthenticated) {
       setPlaylists([]);
       setLikedTracks([]);
       setHistory([]);
@@ -160,7 +188,7 @@ export function App(): React.JSX.Element {
       setOverlay('none');
       setActiveCollection(null);
     }
-  }, [isAuthenticated, loadUserLibrary]);
+  }, [isAuthenticated, isEffectiveOffline, loadUserLibrary]);
 
   useEffect(() => {
     if (localCurrentTrack && resolvedAudioUrl) {
@@ -182,7 +210,7 @@ export function App(): React.JSX.Element {
   }, [localIsPlaying]);
 
   useEffect(() => {
-    if (isAuthenticated && user) {
+    if (isAuthenticated && user && !isEffectiveOffline) {
       startAutoConnect(user.id, user.username);
       return () => {
         stopAutoConnect();
@@ -190,7 +218,7 @@ export function App(): React.JSX.Element {
     }
     stopAutoConnect();
     return undefined;
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, isEffectiveOffline, user]);
 
   const handleLogout = useCallback(() => {
     stopAutoConnect();
@@ -284,7 +312,42 @@ export function App(): React.JSX.Element {
     }
   };
 
+  const handleOpenOfflinePlaylist = (saved: DownloadedPlaylistRecord) => {
+    const tracks = saved.trackIds
+      .map((tid) => downloadedTracks[tid]?.track)
+      .filter((t): t is Track => Boolean(t));
+    setActiveCollection({
+      kind: 'playlist',
+      id: saved.id,
+      title: saved.name,
+      subtitle: `Playlista Offline · ${saved.ownerUsername} · ${tracks.length} utworów`,
+      coverUrl: saved.coverUrl,
+      tracks,
+    });
+    setOverlay('detail');
+  };
+
+  const handleTrackDownloadTap = (track: Track) => {
+    if (downloadedTracks[track.id]) {
+      void removeDownloadedTrack(track.id);
+      return;
+    }
+    const task = downloadQueue[track.id];
+    if (task && (task.status === 'queued' || task.status === 'downloading')) {
+      void cancelDownload(track.id);
+      return;
+    }
+    void downloadTrack(track);
+  };
+
   const handleOpenPlaylist = async (pl: PlaylistSummary) => {
+    if (isEffectiveOffline) {
+      const saved = downloadedPlaylists[pl.id];
+      if (saved) {
+        handleOpenOfflinePlaylist(saved);
+      }
+      return;
+    }
     try {
       const detail = await mobileApiClient.getPlaylist(pl.id);
       const tracks = detail.tracks.map((item) => item.track);
@@ -295,10 +358,14 @@ export function App(): React.JSX.Element {
         subtitle: `Playlista · ${detail.ownerUsername} · ${tracks.length} utworów`,
         coverUrl: detail.coverUrl,
         tracks,
+        playlistDetail: detail,
       });
       setOverlay('detail');
     } catch {
-      // Ignore error
+      const saved = downloadedPlaylists[pl.id];
+      if (saved) {
+        handleOpenOfflinePlaylist(saved);
+      }
     }
   };
 
@@ -410,7 +477,21 @@ export function App(): React.JSX.Element {
           topArtists={artistsMap.map(([name]) => name)}
           onBack={() => setOverlay('none')}
           onOpenSettings={() => setOverlay('settings')}
+          onOpenDownloads={() => setOverlay('downloads')}
           onLogout={handleLogout}
+        />
+      </>
+    );
+  }
+
+  if (overlay === 'downloads') {
+    return (
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <DownloadsScreen
+          onBack={() => setOverlay('none')}
+          onOpenSettings={() => setOverlay('settings')}
+          onOpenOfflinePlaylist={handleOpenOfflinePlaylist}
         />
       </>
     );
@@ -446,10 +527,47 @@ export function App(): React.JSX.Element {
   }
 
   const userInitial = (user.username || user.email || 'S').slice(0, 1).toUpperCase();
+  const downloadedTrackRecords = Object.values(downloadedTracks).sort((a, b) =>
+    b.downloadedAt.localeCompare(a.downloadedAt)
+  );
+  const downloadedTrackList = downloadedTrackRecords.map((r) => r.track);
+  const miniCoverUri = currentTrack
+    ? (downloadedTracks[currentTrack.id]?.localCoverUri ?? currentTrack.coverUrl)
+    : null;
 
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+
+      {/* Offline Mode top banner */}
+      {isEffectiveOffline ? (
+        <View style={styles.offlineBanner}>
+          <View style={styles.flexOne}>
+            <Text style={styles.offlineBannerTitle}>
+              Tryb Offline {!isOnline ? '(brak sieci)' : '(ręczny)'}
+            </Text>
+            <Text style={styles.offlineBannerSub} numberOfLines={1}>
+              {downloadedTrackList.length} pobranych utworów
+              {pendingHistoryCount > 0 ? ` · ${pendingHistoryCount} do synchronizacji` : ''}
+            </Text>
+          </View>
+          {manualOfflineMode && isOnline ? (
+            <TouchableOpacity
+              style={styles.offlineBannerBtn}
+              onPress={() => void setManualOfflineMode(false)}
+            >
+              <Text style={styles.offlineBannerBtnText}>Wróć online</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={styles.offlineBannerBtn}
+              onPress={() => setOverlay('downloads')}
+            >
+              <Text style={styles.offlineBannerBtnText}>Pobrane</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ) : null}
 
       <View style={styles.body}>
         {/* ===================== TAB: START (01_Mobile_Start) ===================== */}
@@ -615,15 +733,21 @@ export function App(): React.JSX.Element {
                     homeRecommendations.length > 0
                       ? homeRecommendations.map((r) => r.track)
                       : catalogTracks;
+                  const isDownloaded = Boolean(downloadedTracks[item.track.id]);
+                  const dlTask = downloadQueue[item.track.id];
+                  const unavailableOffline = isEffectiveOffline && !isDownloaded;
+                  const coverUri =
+                    downloadedTracks[item.track.id]?.localCoverUri ?? item.track.coverUrl;
                   return (
                     <TouchableOpacity
                       key={item.track.id}
-                      style={styles.recRow}
+                      style={[styles.recRow, unavailableOffline && styles.rowDisabled]}
+                      disabled={unavailableOffline}
                       onPress={() => void playTrackSmart(item.track, list)}
                     >
                       <View style={styles.recThumb}>
-                        {item.track.coverUrl ? (
-                          <Image source={{ uri: item.track.coverUrl }} style={styles.fillImg} />
+                        {coverUri ? (
+                          <Image source={{ uri: coverUri }} style={styles.fillImg} />
                         ) : (
                           <Text style={styles.smallGlyph}>♫</Text>
                         )}
@@ -638,6 +762,28 @@ export function App(): React.JSX.Element {
                       </View>
                       <TouchableOpacity
                         style={styles.likeTap}
+                        disabled={isEffectiveOffline && !isDownloaded}
+                        onPress={() => handleTrackDownloadTap(item.track)}
+                      >
+                        <Text
+                          style={[
+                            styles.dlRowGlyph,
+                            isDownloaded && { color: colors.success },
+                            dlTask && { color: colors.accent },
+                          ]}
+                        >
+                          {dlTask && (dlTask.status === 'queued' || dlTask.status === 'downloading')
+                            ? dlTask.status === 'queued'
+                              ? '…'
+                              : `${dlTask.progress}%`
+                            : isDownloaded
+                              ? '✓'
+                              : '↓'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.likeTap}
+                        disabled={isEffectiveOffline}
                         onPress={() => void handleToggleLike(item.track)}
                       >
                         <Text style={styles.heartSmall}>{item.track.liked ? '♥' : '♡'}</Text>
@@ -728,35 +874,65 @@ export function App(): React.JSX.Element {
                 data={searchResults}
                 keyExtractor={(item) => item.id}
                 contentContainerStyle={{ paddingBottom: 110 }}
-                renderItem={({ item }) => (
-                  <TouchableOpacity
-                    style={styles.trackRow}
-                    onPress={() => void playTrackSmart(item, searchResults)}
-                  >
-                    <View style={styles.recThumb}>
-                      {item.coverUrl ? (
-                        <Image source={{ uri: item.coverUrl }} style={styles.fillImg} />
-                      ) : (
-                        <Text style={styles.smallGlyph}>♫</Text>
-                      )}
-                    </View>
-                    <View style={styles.flexOne}>
-                      <Text style={styles.recTitle} numberOfLines={1}>
-                        {item.title}
-                      </Text>
-                      <Text style={styles.recSub} numberOfLines={1}>
-                        {item.artist} · {formatProviderLabel(item.sourceProvider)}
-                      </Text>
-                    </View>
+                renderItem={({ item }) => {
+                  const isDownloaded = Boolean(downloadedTracks[item.id]);
+                  const dlTask = downloadQueue[item.id];
+                  const unavailableOffline = isEffectiveOffline && !isDownloaded;
+                  const coverUri =
+                    downloadedTracks[item.id]?.localCoverUri ?? item.coverUrl;
+                  return (
                     <TouchableOpacity
-                      style={styles.likeTap}
-                      onPress={() => void handleToggleLike(item)}
+                      style={[styles.trackRow, unavailableOffline && styles.rowDisabled]}
+                      disabled={unavailableOffline}
+                      onPress={() => void playTrackSmart(item, searchResults)}
                     >
-                      <Text style={styles.heartSmall}>{item.liked ? '♥' : '♡'}</Text>
+                      <View style={styles.recThumb}>
+                        {coverUri ? (
+                          <Image source={{ uri: coverUri }} style={styles.fillImg} />
+                        ) : (
+                          <Text style={styles.smallGlyph}>♫</Text>
+                        )}
+                      </View>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.recTitle} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                        <Text style={styles.recSub} numberOfLines={1}>
+                          {item.artist} · {formatProviderLabel(item.sourceProvider)}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.likeTap}
+                        disabled={isEffectiveOffline && !isDownloaded}
+                        onPress={() => handleTrackDownloadTap(item)}
+                      >
+                        <Text
+                          style={[
+                            styles.dlRowGlyph,
+                            isDownloaded && { color: colors.success },
+                            dlTask && { color: colors.accent },
+                          ]}
+                        >
+                          {dlTask && (dlTask.status === 'queued' || dlTask.status === 'downloading')
+                            ? dlTask.status === 'queued'
+                              ? '…'
+                              : `${dlTask.progress}%`
+                            : isDownloaded
+                              ? '✓'
+                              : '↓'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.likeTap}
+                        disabled={isEffectiveOffline}
+                        onPress={() => void handleToggleLike(item)}
+                      >
+                        <Text style={styles.heartSmall}>{item.liked ? '♥' : '♡'}</Text>
+                      </TouchableOpacity>
+                      <Text style={styles.durationText}>{formatDurationMs(item.durationMs)}</Text>
                     </TouchableOpacity>
-                    <Text style={styles.durationText}>{formatDurationMs(item.durationMs)}</Text>
-                  </TouchableOpacity>
-                )}
+                  );
+                }}
               />
             ) : (
               <ScrollView contentContainerStyle={{ paddingBottom: 110 }}>
@@ -818,6 +994,7 @@ export function App(): React.JSX.Element {
               {(
                 [
                   { key: 'playlists', label: 'Playlisty' },
+                  { key: 'downloads', label: `Pobrane (${downloadedTrackList.length})` },
                   { key: 'artists', label: 'Artyści' },
                   { key: 'albums', label: 'Albumy' },
                 ] as const
@@ -838,6 +1015,73 @@ export function App(): React.JSX.Element {
             </View>
 
             <ScrollView contentContainerStyle={{ paddingBottom: 110, marginTop: 14 }}>
+              {libraryFilter === 'downloads' ? (
+                <>
+                  <TouchableOpacity
+                    style={styles.libRowFirst}
+                    onPress={() => setOverlay('downloads')}
+                  >
+                    <View style={[styles.libThumb, styles.likedSquare]}>
+                      <Text style={styles.libHeart}>↓</Text>
+                    </View>
+                    <View style={styles.flexOne}>
+                      <Text style={styles.recTitle}>Zarządzaj pobranymi</Text>
+                      <Text style={styles.recSub}>
+                        {downloadedTrackList.length} utworów ·{' '}
+                        {Object.keys(downloadedPlaylists).length} playlist
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  {Object.values(downloadedPlaylists).map((pl) => (
+                    <TouchableOpacity
+                      key={pl.id}
+                      style={styles.libRow}
+                      onPress={() => handleOpenOfflinePlaylist(pl)}
+                    >
+                      <View style={styles.libThumb}>
+                        <Text style={styles.smallGlyph}>♫</Text>
+                      </View>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.recTitle} numberOfLines={1}>
+                          {pl.name}
+                        </Text>
+                        <Text style={styles.recSub}>
+                          Playlista Offline · {pl.trackIds.length} utworów
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+
+                  {downloadedTrackRecords.map((rec, idx) => (
+                    <TouchableOpacity
+                      key={rec.track.id}
+                      style={styles.libRow}
+                      onPress={() => void playTrackSmart(rec.track, downloadedTrackList)}
+                    >
+                      <View style={styles.libThumb}>
+                        {rec.localCoverUri ?? rec.track.coverUrl ? (
+                          <Image
+                            source={{ uri: (rec.localCoverUri ?? rec.track.coverUrl)! }}
+                            style={styles.fillImg}
+                          />
+                        ) : (
+                          <Text style={styles.smallGlyph}>{idx + 1}</Text>
+                        )}
+                      </View>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.recTitle} numberOfLines={1}>
+                          {rec.track.title}
+                        </Text>
+                        <Text style={styles.recSub} numberOfLines={1}>
+                          {rec.track.artist} · Offline
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </>
+              ) : null}
+
               {libraryFilter === 'playlists' ? (
                 <>
                   {/* Pinned Ulubione utwory */}
@@ -995,8 +1239,8 @@ export function App(): React.JSX.Element {
           onPress={() => setOverlay('player')}
         >
           <View style={styles.miniThumb}>
-            {currentTrack.coverUrl ? (
-              <Image source={{ uri: currentTrack.coverUrl }} style={styles.fillImg} />
+            {miniCoverUri ? (
+              <Image source={{ uri: miniCoverUri }} style={styles.fillImg} />
             ) : (
               <Text style={styles.smallGlyph}>♫</Text>
             )}
@@ -1439,4 +1683,50 @@ const styles = StyleSheet.create({
   navIcon: { fontSize: 19, color: colors.textDim },
   navLabel: { fontSize: 11, color: colors.textDim },
   navActive: { color: colors.accent },
+
+  /* Offline Mode Banner & Indicators (v1.3) */
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    backgroundColor: colors.accentSurface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.accentBorder,
+  },
+  offlineBannerTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.accentSoftText,
+  },
+  offlineBannerSub: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  offlineBannerBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+  },
+  offlineBannerBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  rowDisabled: {
+    opacity: 0.38,
+  },
+  dlRowGlyph: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.textSecondary,
+    minWidth: 24,
+    textAlign: 'center',
+  },
 });
