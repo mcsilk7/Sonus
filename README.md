@@ -98,11 +98,13 @@ Natywny odtwarzacz Android z obsługą ekranu blokady, trybem offline opartym o 
 ```text
 Sonus/
 ├── docker-compose.yml              # Środowisko lokalne (Postgres pgvector, Redis, MinIO, Spring, FastAPI, ML Worker)
-├── docker-compose.prod.yml         # Środowisko produkcyjne (Caddy / Cloudflare Tunnel, Cloudflare R2, limity RAM)
+├── docker-compose.homelab.yml      # Stary laptop w domu (lokalny MinIO + Tailscale Funnel — 0 zł, bez karty i domeny)
+├── docker-compose.prod.yml         # Środowisko produkcyjne VPS (Caddy / Cloudflare Tunnel, Cloudflare R2, limity RAM)
 ├── Caddyfile                       # Reverse proxy (Let's Encrypt, unbuffered audio streaming, security headers)
-├── DEPLOY.md                       # Przewodnik wdrożenia krok po kroku (stary laptop w domu / VPS + R2 + cookies)
+├── DEPLOY.md                       # Przewodnik wdrożenia krok po kroku (stary laptop w domu / VPS + R2 + Tailscale)
 ├── .env.example                    # Szablon zmiennych środowiskowych (development)
-├── .env.prod.example               # Szablon zmiennych środowiskowych (produkcja)
+├── .env.homelab.example            # Szablon zmiennych środowiskowych (stary laptop + Tailscale Funnel + MinIO)
+├── .env.prod.example               # Szablon zmiennych środowiskowych (produkcja VPS + Cloudflare R2)
 ├── backend/
 │   ├── core-spring/                # Spring Boot 3 (Java 21, JWT, Flyway V1–V4, REST API, Redis Streams)
 │   └── media-ai-fastapi/           # FastAPI + ML Worker (yt-dlp, ytmusicapi, R2/S3, LAION-CLAP, LRU Cleaner)

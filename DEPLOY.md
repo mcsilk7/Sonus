@@ -31,7 +31,76 @@ Kompletny przewodnik uruchomienia produkcyjnej instancji **Sonus** z **Docker Co
 
 ---
 
-## 2. Konfiguracja Cloudflare R2 (Storage Audio)
+## 1B. Najszybszy Wariant na Stary Laptop (0 zł, BEZ karty, BEZ Cloudflare): Lokalny MinIO + Tailscale Funnel
+
+Jeśli stawiasz Sonusa na domowym laptopie i **nie chcesz nigdzie podawać karty płatniczej**, kupować domeny ani instalować VPN-a na telefonie — użyj gotowego pliku `docker-compose.homelab.yml`:
+- **Audio i cache** trzyma lokalny **MinIO** na dysku laptopa (zbindowany wyłącznie do `127.0.0.1:9000`, bez limitu 10 GB).
+- **Publiczny HTTPS** wystawia **Tailscale Funnel** (darmowy plan Personal, logowanie Google/GitHub, bez karty i bez aplikacji VPN na telefonie).
+
+### Krok 1 — Zainstaluj Tailscale na starym laptopie (przez SSH)
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+```
+Otwórz wyświetlony link w przeglądarce i zaloguj się. Następnie w panelu [login.tailscale.com/admin/dns](https://login.tailscale.com/admin/dns) włącz **MagicDNS** oraz **HTTPS Certificates**.
+
+Sprawdź swoją domenę Tailscale (bez końcowej kropki):
+```bash
+TS_DOMAIN=$(tailscale status --json | python3 -c "import sys,json; print(json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))")
+echo "Twoja domena: $TS_DOMAIN"
+```
+
+### Krok 2 — Wygeneruj `.env.homelab` jednym poleceniem
+W katalogu z repozytorium Sonusa na serwerze:
+```bash
+cat > .env.homelab <<EOF
+TAILSCALE_DOMAIN=${TS_DOMAIN}
+POSTGRES_DB=sonus
+POSTGRES_USER=sonus
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+REDIS_PASSWORD=$(openssl rand -hex 24)
+JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
+INTERNAL_API_KEY=$(openssl rand -hex 32)
+S3_BUCKET_NAME=sonus-audio
+S3_ACCESS_KEY_ID=sonusminio
+S3_SECRET_ACCESS_KEY=$(openssl rand -hex 20)
+S3_PRESIGNED_URL_TTL_SECONDS=3600
+POSTGRES_MEM_LIMIT=512m
+MINIO_MEM_LIMIT=384m
+SPRING_MEM_LIMIT=640m
+FASTAPI_MEM_LIMIT=512m
+WORKER_MEM_LIMIT=2048m
+CACHE_MAX_SIZE_BYTES=21474836480
+LRU_CLEANER_INTERVAL_SECONDS=300
+EOF
+chmod 600 .env.homelab
+```
+
+### Krok 3 — Odpal Sonusa w Dockerze (`127.0.0.1:8080` i `127.0.0.1:9000`)
+```bash
+docker compose -f docker-compose.homelab.yml --env-file .env.homelab up -d --build
+docker compose -f docker-compose.homelab.yml ps
+```
+
+### Krok 4 — Wystaw API i MinIO przez Tailscale Funnel
+```bash
+sudo tailscale funnel --bg --https=443 http://127.0.0.1:8080
+sudo tailscale funnel --bg --https=8443 http://127.0.0.1:9000
+tailscale funnel status
+```
+*(Przy pierwszym uruchomieniu Tailscale wypisze jednorazowy link do włączenia Funnel na koncie — kliknij go raz i powtórz komendy.)*
+
+### Krok 5 — Weryfikacja i adres w aplikacjach
+```bash
+curl -fsS "https://${TS_DOMAIN}/actuator/health"
+# Oczekiwane: {"status":"UP"}
+```
+- **Telefon (Android)** i **Desktop (Electron):** jako adres serwera wpisz:
+  `https://<TWOJA_DOMENA_TS_NET>/api/v1` (np. `https://laptop.tail1a2b3.ts.net/api/v1`) — działa z LTE/5G i z każdego Wi-Fi bez VPN-a na telefonie!
+
+---
+
+## 2. Konfiguracja Cloudflare R2 (Storage Audio — wariant chmurowy / VPS)
 
 1. W panelu **Cloudflare → R2 Object Storage** utwórz bucket: `sonus-audio` (oraz opcjonalnie drugi bucket `sonus-backups` na backupy bazy danych).
 2. W **R2 → Manage R2 API Tokens** utwórz token z uprawnieniami **Object Read & Write** dla powyższych bucketów i zapisz:

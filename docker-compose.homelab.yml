@@ -1,0 +1,301 @@
+name: sonus-homelab
+
+# =============================================================================
+# Sonus Homelab Stack (Stary Laptop + Lokalny MinIO + Tailscale Funnel)
+# - Zero karty płatniczej, zero domeny, zero otwierania portów na routerze.
+# - Wyłącznie core-spring (127.0.0.1:8080) i minio (127.0.0.1:9000) bindują się
+#   do lokalnego loopbacka — reszta usług żyje wyłącznie w `sonus-internal`.
+# - Tailscale Funnel wystawia je przez HTTPS na cały świat:
+#     sudo tailscale funnel --bg --https=443  http://127.0.0.1:8080
+#     sudo tailscale funnel --bg --https=8443 http://127.0.0.1:9000
+#
+# Uruchomienie:
+#   docker compose -f docker-compose.homelab.yml --env-file .env.homelab up -d --build
+# =============================================================================
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: sonus-postgres
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
+    shm_size: 256m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sonus}
+      POSTGRES_USER: ${POSTGRES_USER:-sonus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.homelab}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sonus} -d ${POSTGRES_DB:-sonus}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging: *default-logging
+    networks:
+      - sonus-internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: sonus-redis
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - "256mb"
+      - --maxmemory-policy
+      - "volatile-lru"
+      - --requirepass
+      - "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env.homelab}"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env.homelab}
+    logging: *default-logging
+    networks:
+      - sonus-internal
+
+  # Lokalny S3 Storage (zamiast Cloudflare R2) — zbindowany WYŁĄCZNIE do 127.0.0.1.
+  # Wystawiany na świat przez Tailscale Funnel: `sudo tailscale funnel --bg --https=8443 http://127.0.0.1:9000`
+  minio:
+    image: pgsty/minio:latest
+    container_name: sonus-minio
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${MINIO_MEM_LIMIT:-384m}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID must be set in .env.homelab}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY must be set in .env.homelab}
+      MINIO_SERVER_URL: https://${TAILSCALE_DOMAIN:?TAILSCALE_DOMAIN must be set in .env.homelab}:8443
+      MINIO_API_CORS_ALLOW_ORIGIN: "https://${TAILSCALE_DOMAIN},app://*,http://localhost:5173"
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || wget -qO- http://127.0.0.1:9000/minio/health/live || mc ready local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+    networks:
+      - sonus-internal
+
+  minio-init:
+    image: pgsty/mc:latest
+    container_name: sonus-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID must be set in .env.homelab}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY must be set in .env.homelab}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-sonus-audio}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 \"$$S3_ACCESS_KEY_ID\" \"$$S3_SECRET_ACCESS_KEY\" &&
+      mc mb --ignore-existing local/\"$$S3_BUCKET_NAME\" &&
+      exit 0
+      "
+    networks:
+      - sonus-internal
+
+  # Opcjonalny PO Token Provider (--profile pot-provider)
+  bgutil-pot-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:latest
+    container_name: sonus-pot-provider
+    profiles: ["pot-provider"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    expose:
+      - "4416"
+    logging: *default-logging
+    networks:
+      - sonus-internal
+
+  # Wewnętrzny silnik mediów i AI (tylko w sieci sonus-internal)
+  media-ai-fastapi:
+    image: sonus-media-ai:homelab
+    build:
+      context: ./backend/media-ai-fastapi
+      dockerfile: Dockerfile
+    container_name: sonus-media-ai-fastapi
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${FASTAPI_MEM_LIMIT:-512m}
+    expose:
+      - "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sonus}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.homelab}@postgres:5432/${POSTGRES_DB:-sonus}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env.homelab}@redis:6379/0
+      REDIS_EVENTS_STREAM: ${REDIS_EVENTS_STREAM:-sonus:events}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set in .env.homelab}
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_PUBLIC_ENDPOINT_URL: https://${TAILSCALE_DOMAIN:?TAILSCALE_DOMAIN must be set in .env.homelab}:8443
+      S3_PUBLIC_CUSTOM_DOMAIN: ""
+      S3_REGION: us-east-1
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-sonus-audio}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID must be set in .env.homelab}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY must be set in .env.homelab}
+      S3_PRESIGNED_URL_TTL_SECONDS: ${S3_PRESIGNED_URL_TTL_SECONDS:-3600}
+      AUDIO_CACHE_DIR: /tmp/sonus-cache
+      YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
+      YTDLP_PROXY_URL: ${YTDLP_PROXY_URL:-}
+      YTDLP_POT_PROVIDER_URL: ${YTDLP_POT_PROVIDER_URL:-}
+    volumes:
+      - fastapi_cache:/tmp/sonus-cache
+      - ./secrets:/secrets:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: *default-logging
+    networks:
+      - sonus-internal
+
+  # Niezależny worker ML (LAION-CLAP + wektory gustu + LRU Cleaner dla MinIO)
+  media-ai-worker:
+    image: sonus-media-ai:homelab
+    build:
+      context: ./backend/media-ai-fastapi
+      dockerfile: Dockerfile
+    container_name: sonus-media-ai-worker
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${WORKER_MEM_LIMIT:-2048m}
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      core-spring:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sonus}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.homelab}@postgres:5432/${POSTGRES_DB:-sonus}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env.homelab}@redis:6379/0
+      REDIS_EVENTS_STREAM: ${REDIS_EVENTS_STREAM:-sonus:events}
+      REDIS_CONSUMER_GROUP: ${REDIS_CONSUMER_GROUP:-sonus-ml-group}
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_PUBLIC_ENDPOINT_URL: https://${TAILSCALE_DOMAIN:?TAILSCALE_DOMAIN must be set in .env.homelab}:8443
+      S3_PUBLIC_CUSTOM_DOMAIN: ""
+      S3_REGION: us-east-1
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-sonus-audio}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID must be set in .env.homelab}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY must be set in .env.homelab}
+      AUDIO_CACHE_DIR: /tmp/sonus-cache
+      HF_HOME: /cache/huggingface
+      TORCH_HOME: /cache/torch
+      CLAP_MODEL_ID: ${CLAP_MODEL_ID:-laion/clap-htsat-unfused}
+      ML_DEVICE: ${ML_DEVICE:-cpu}
+      CACHE_MAX_SIZE_BYTES: ${CACHE_MAX_SIZE_BYTES:-21474836480}
+      LRU_CLEANER_INTERVAL_SECONDS: ${LRU_CLEANER_INTERVAL_SECONDS:-300}
+    volumes:
+      - ml_model_cache:/cache
+      - worker_temp:/tmp/sonus-cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, redis; r = redis.from_url(os.environ['REDIS_URL']); assert r.ping()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+    networks:
+      - sonus-internal
+
+  # Główna brama API — zbindowana WYŁĄCZNIE do 127.0.0.1:8080.
+  # Wystawiana na świat przez Tailscale Funnel: `sudo tailscale funnel --bg --https=443 http://127.0.0.1:8080`
+  core-spring:
+    build:
+      context: ./backend/core-spring
+      dockerfile: Dockerfile
+    container_name: sonus-core-spring
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${SPRING_MEM_LIMIT:-640m}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      media-ai-fastapi:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom"
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-sonus}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-sonus}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.homelab}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env.homelab}
+      SONUS_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env.homelab}
+      SONUS_JWT_ACCESS_EXPIRATION_MS: ${JWT_ACCESS_EXPIRATION_MS:-900000}
+      SONUS_JWT_REFRESH_EXPIRATION_MS: ${JWT_REFRESH_EXPIRATION_MS:-2592000000}
+      SONUS_MEDIA_SERVICE_URL: http://media-ai-fastapi:8000
+      SONUS_INTERNAL_API_KEY: ${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set in .env.homelab}
+      SONUS_REDIS_EVENTS_STREAM: ${REDIS_EVENTS_STREAM:-sonus:events}
+      SONUS_ALLOWED_ORIGINS: ${SONUS_ALLOWED_ORIGINS:-https://${TAILSCALE_DOMAIN},app://*,http://localhost:5173}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    logging: *default-logging
+    networks:
+      - sonus-internal
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  fastapi_cache:
+  ml_model_cache:
+  worker_temp:
+
+networks:
+  sonus-internal:
+    driver: bridge

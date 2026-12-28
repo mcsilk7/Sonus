@@ -4,6 +4,7 @@
 .env.*.local
 .env.prod
 .env.production
+.env.homelab
 secrets/*
 !secrets/.gitkeep
 cookies.txt
