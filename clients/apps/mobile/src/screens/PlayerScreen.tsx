@@ -30,6 +30,7 @@ import {
   useMobilePlayerStore,
 } from '../lib/sonus';
 import { colors } from '../theme';
+import { HeartIcon } from '../components/HeartIcon';
 import { MonitorSpeakerIcon } from '../components/MonitorSpeakerIcon';
 
 interface PlayerScreenProps {
@@ -539,7 +540,7 @@ export function PlayerScreen({
                 disabled={isEffectiveOffline}
                 onPress={() => void onToggleLike(currentTrack)}
               >
-                <Text style={styles.heartIcon}>{currentTrack.liked ? '♥' : '♡'}</Text>
+                <HeartIcon filled={Boolean(currentTrack.liked)} size={23} />
               </TouchableOpacity>
             </View>
 

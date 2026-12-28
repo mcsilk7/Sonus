@@ -17,6 +17,7 @@ import {
   type ExplorePlaylistDetailResponse,
   type Track,
 } from '@sonus/shared';
+import { HeartIcon } from '../components/HeartIcon';
 import { playQueueSmart } from '../connect/connectManager';
 import {
   mobileApiClient,
@@ -251,7 +252,7 @@ export function ArtistScreen({
                       style={styles.tapBtn}
                       onPress={() => void onToggleLike(track)}
                     >
-                      <Text style={styles.heartText}>{track.liked ? '♥' : '♡'}</Text>
+                      <HeartIcon filled={Boolean(track.liked)} size={16} />
                     </TouchableOpacity>
                     <Text style={styles.durText}>{formatDurationMs(track.durationMs)}</Text>
                   </TouchableOpacity>
@@ -556,7 +557,7 @@ export function AlbumScreen({
                     style={styles.tapBtn}
                     onPress={() => void onToggleLike(track)}
                   >
-                    <Text style={styles.heartText}>{track.liked ? '♥' : '♡'}</Text>
+                    <HeartIcon filled={Boolean(track.liked)} size={16} />
                   </TouchableOpacity>
                   <Text style={styles.durText}>{formatDurationMs(track.durationMs)}</Text>
                 </TouchableOpacity>
@@ -782,7 +783,7 @@ export function ExplorePlaylistScreen({
                     style={styles.tapBtn}
                     onPress={() => void onToggleLike(track)}
                   >
-                    <Text style={styles.heartText}>{track.liked ? '♥' : '♡'}</Text>
+                    <HeartIcon filled={Boolean(track.liked)} size={16} />
                   </TouchableOpacity>
                   <Text style={styles.durText}>{formatDurationMs(track.durationMs)}</Text>
                 </TouchableOpacity>

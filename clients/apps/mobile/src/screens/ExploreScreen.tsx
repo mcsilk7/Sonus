@@ -19,6 +19,7 @@ import {
   type PopularPlaylistsResponse,
   type Track,
 } from '@sonus/shared';
+import { HeartIcon } from '../components/HeartIcon';
 import { playQueueSmart } from '../connect/connectManager';
 import { mobileApiClient, useMobileOfflineStore } from '../lib/sonus';
 import { colors } from '../theme';
@@ -291,7 +292,7 @@ export function ExploreScreen({
                 </View>
               </View>
               <TouchableOpacity style={styles.tapBtn} onPress={() => void onToggleLike(track)}>
-                <Text style={styles.heartText}>{track.liked ? '♥' : '♡'}</Text>
+                <HeartIcon filled={Boolean(track.liked)} size={16} />
               </TouchableOpacity>
               <Text style={styles.durText}>{formatDurationMs(track.durationMs)}</Text>
             </TouchableOpacity>

@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { formatDurationMs, type PlaylistDetail, type Track } from '@sonus/shared';
+import { HeartIcon } from '../components/HeartIcon';
 import { playQueueSmart, useMobileConnectStore } from '../connect/connectManager';
 import { useMobileOfflineStore, useMobilePlayerStore } from '../lib/sonus';
 import { colors } from '../theme';
@@ -145,7 +146,7 @@ export function DetailScreen({
                 ]}
               >
                 {collection.kind === 'likes' ? (
-                  <Text style={styles.likedHeroHeart}>♥</Text>
+                  <HeartIcon filled size={54} />
                 ) : cover ? (
                   <Image source={{ uri: cover }} style={styles.coverImg} />
                 ) : (
@@ -275,7 +276,7 @@ export function DetailScreen({
                 disabled={isEffectiveOffline}
                 onPress={() => void onToggleLike(item)}
               >
-                <Text style={styles.heartSmall}>{item.liked ? '♥' : '♡'}</Text>
+                <HeartIcon filled={Boolean(item.liked)} size={16} />
               </TouchableOpacity>
               <Text style={styles.duration}>{formatDurationMs(item.durationMs)}</Text>
             </TouchableOpacity>

@@ -50,6 +50,7 @@ import {
   isNativeTrackLoading,
   loadAndPlayNativeTrack,
 } from './player/trackPlayerService';
+import { HeartIcon } from './components/HeartIcon';
 import { MonitorSpeakerIcon } from './components/MonitorSpeakerIcon';
 import { AlbumScreen, ArtistScreen, ExplorePlaylistScreen } from './screens/ArtistAlbumScreens';
 import { AuthScreen } from './screens/AuthScreen';
@@ -737,7 +738,7 @@ export function App(): React.JSX.Element {
                     }}
                   >
                     <View style={[styles.recentSquare, styles.likedSquare]}>
-                      <Text style={styles.recentHeart}>♥</Text>
+                      <HeartIcon filled size={34} />
                     </View>
                     <Text style={styles.recentLabel} numberOfLines={1}>
                       Ulubione
@@ -911,7 +912,7 @@ export function App(): React.JSX.Element {
                         disabled={isEffectiveOffline}
                         onPress={() => void handleToggleLike(item.track)}
                       >
-                        <Text style={styles.heartSmall}>{item.track.liked ? '♥' : '♡'}</Text>
+                        <HeartIcon filled={Boolean(item.track.liked)} size={16} />
                       </TouchableOpacity>
                       <Text style={styles.durationText}>
                         {formatDurationMs(item.track.durationMs)}
@@ -1137,7 +1138,7 @@ export function App(): React.JSX.Element {
                         disabled={isEffectiveOffline}
                         onPress={() => void handleToggleLike(item)}
                       >
-                        <Text style={styles.heartSmall}>{item.liked ? '♥' : '♡'}</Text>
+                        <HeartIcon filled={Boolean(item.liked)} size={16} />
                       </TouchableOpacity>
                       <Text style={styles.durationText}>{formatDurationMs(item.durationMs)}</Text>
                     </TouchableOpacity>
@@ -1308,7 +1309,7 @@ export function App(): React.JSX.Element {
                     }}
                   >
                     <View style={[styles.libThumb, styles.likedSquare]}>
-                      <Text style={styles.libHeart}>♥</Text>
+                      <HeartIcon filled size={20} />
                     </View>
                     <View style={styles.flexOne}>
                       <Text style={styles.recTitle}>Ulubione utwory</Text>
@@ -1490,7 +1491,11 @@ export function App(): React.JSX.Element {
             style={styles.miniCtrl}
             onPress={() => void handleToggleLike(currentTrack)}
           >
-            <Text style={styles.heartSmall}>{currentTrack.liked ? '♥' : '♡'}</Text>
+            <HeartIcon
+              filled={Boolean(currentTrack.liked)}
+              size={17}
+              innerBg={colors.bgSurface}
+            />
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.miniPlayBtn}
