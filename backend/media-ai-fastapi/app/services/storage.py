@@ -24,6 +24,7 @@ class StorageService:
     def __init__(self, settings: Settings) -> None:
         self._bucket = settings.s3_bucket_name
         self._default_ttl = settings.s3_presigned_url_ttl_seconds
+        self._public_custom_domain = settings.s3_public_custom_domain.strip().rstrip("/")
 
         s3_config = Config(
             signature_version="s3v4",
@@ -113,6 +114,9 @@ class StorageService:
             raise
 
     def _generate_presigned_url_sync(self, storage_key: str, ttl_seconds: int) -> str:
+        if self._public_custom_domain:
+            clean_key = storage_key.lstrip("/")
+            return f"{self._public_custom_domain}/{clean_key}"
         return str(
             self._public_client.generate_presigned_url(
                 ClientMethod="get_object",

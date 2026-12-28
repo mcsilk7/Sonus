@@ -1,7 +1,18 @@
-# Environment files
+# Environment & production secrets
 .env
 .env.local
 .env.*.local
+.env.prod
+.env.production
+secrets/
+cookies.txt
+*.cookies.txt
+
+# Backups & runtime data
+backups/
+*.sql.gz
+caddy_data/
+caddy_config/
 
 # OS & Editors
 .DS_Store

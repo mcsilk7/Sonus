@@ -81,13 +81,25 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        List<String> origins = sonusProperties.cors() != null && sonusProperties.cors().allowedOrigins() != null
+        List<String> rawOrigins = sonusProperties.cors() != null && sonusProperties.cors().allowedOrigins() != null
                 ? sonusProperties.cors().allowedOrigins()
                 : List.of("http://localhost:5173", "http://localhost:3000");
-        config.setAllowedOrigins(origins);
+
+        List<String> cleanedOrigins = rawOrigins.stream()
+                .filter(origin -> origin != null && !origin.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+
+        boolean hasWildcard = cleanedOrigins.stream().anyMatch(origin -> origin.contains("*"));
+        if (hasWildcard) {
+            config.setAllowedOriginPatterns(cleanedOrigins);
+        } else {
+            config.setAllowedOrigins(cleanedOrigins);
+        }
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Range"));
-        config.setExposedHeaders(List.of("Content-Range", "Accept-Ranges", "Content-Length"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Range", "X-Requested-With"));
+        config.setExposedHeaders(List.of("Content-Range", "Accept-Ranges", "Content-Length", "Content-Disposition"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

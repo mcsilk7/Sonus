@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   SonusConnectServer,
@@ -57,6 +58,14 @@ function broadcastStatus(): void {
   }
 }
 
+function resolveAppIconPath(): string | undefined {
+  const candidates = [
+    path.join(__dirname, '../dist/icon.png'),
+    path.join(__dirname, '../public/icon.png'),
+  ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -64,6 +73,7 @@ function createWindow(): void {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#14131A',
+    icon: resolveAppIconPath(),
     title: 'Sonus',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

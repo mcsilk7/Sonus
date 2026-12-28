@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     # Object storage (Cloudflare R2 in prod, MinIO in dev)
     s3_endpoint_url: str = "http://minio:9000"
     s3_public_endpoint_url: str = "http://localhost:9000"
+    s3_public_custom_domain: str = ""
     s3_region: str = "us-east-1"
     s3_bucket_name: str = "sonus-audio"
     s3_access_key_id: str = "minioadmin"

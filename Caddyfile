@@ -1,0 +1,68 @@
+{
+	email {$CADDY_EMAIL}
+	servers {
+		timeouts {
+			read_body 30s
+			read_header 10s
+			write 5m
+			idle 2m
+		}
+		max_header_size 16KB
+	}
+}
+
+{$SONUS_DOMAIN} {
+	# Security headers
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Block internal actuator endpoints except healthcheck
+	@blocked_actuator {
+		path /actuator/*
+		not path /actuator/health /actuator/health/*
+	}
+	respond @blocked_actuator 404
+
+	# Unbuffered audio streaming & downloads (MUST NOT buffer or compress binary audio streams!)
+	@audio_stream {
+		path /api/v1/tracks/*/stream /api/v1/tracks/*/download
+	}
+	handle @audio_stream {
+		request_body {
+			max_size 2MB
+		}
+		reverse_proxy core-spring:8080 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			transport http {
+				read_timeout 10m
+				write_timeout 10m
+				dial_timeout 10s
+				response_header_timeout 60s
+			}
+		}
+	}
+
+	# Standard REST API + WebSocket upgrade support + zstd/gzip compression
+	handle {
+		request_body {
+			max_size 25MB
+		}
+		encode zstd gzip
+		reverse_proxy core-spring:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			transport http {
+				read_timeout 60s
+				write_timeout 60s
+				dial_timeout 10s
+			}
+		}
+	}
+}

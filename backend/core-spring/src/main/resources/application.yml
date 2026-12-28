@@ -1,5 +1,6 @@
 server:
   port: 8080
+  forward-headers-strategy: native
 
 spring:
   application:
@@ -58,7 +59,7 @@ sonus:
   redis:
     events-stream: ${SONUS_REDIS_EVENTS_STREAM:sonus:events}
   cors:
-    allowed-origins: ${SONUS_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+    allowed-origins: ${SONUS_ALLOWED_ORIGINS:${SONUS_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}}
 
 logging:
   level:

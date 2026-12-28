@@ -1,38 +1,63 @@
-# Sonus (MVP 1.0)
+# Sonus
 
-Monorepo aplikacji muzycznej **Sonus** z podziałem na domenowy backend (Spring Boot), wewnętrzny silnik mediów/AI (FastAPI), współdzieloną warstwę kliencką (Turborepo + pnpm) oraz skrypty migracyjne.
+Monorepo aplikacji muzycznej **Sonus** — samohostowalnej platformy streamingowej łączącej YouTube, SoundCloud i lokalną bibliotekę audio w jeden spójny katalog z rekomendacjami AI, trybem offline i zdalnym sterowaniem po Wi-Fi.
 
-## Architektura i struktura repozytorium
+## Struktura repozytorium
 
 ```text
 Sonus/
-├── docker-compose.yml            # PostgreSQL (pgvector), Redis, MinIO (dev-storage), Spring Boot, FastAPI
-├── .env.example                  # Szablon zmiennych środowiskowych
+├── docker-compose.yml            # Środowisko lokalne (PostgreSQL pgvector, Redis, MinIO, Spring, FastAPI, ML Worker)
+├── docker-compose.prod.yml       # Środowisko produkcyjne (Caddy Auto-HTTPS + Cloudflare R2, brak wystawionych portów wewnętrznych)
+├── Caddyfile                     # Reverse proxy (Let's Encrypt, unbuffered audio streaming, security headers)
+├── .env.example                  # Szablon konfiguracji lokalnej
+├── .env.prod.example             # Szablon konfiguracji produkcyjnej (VPS + Cloudflare R2)
 ├── backend/
-│   ├── core-spring/              # Spring Boot 3 (Java 21) — jedyny punkt wejścia dla klientów, JWT, domena, Flyway
-│   └── media-ai-fastapi/         # Python 3.12 + FastAPI — wewnętrzny serwis wyszukiwania, yt-dlp, R2/S3, wektory ML
+│   ├── core-spring/              # Spring Boot 3 (Java 21, Maven, JWT, Flyway V1–V4, REST API, Redis Streams)
+│   └── media-ai-fastapi/         # Python 3.12 + FastAPI (wewnętrzny silnik: yt-dlp, ytmusicapi, R2/S3, LAION-CLAP Worker, LRU Cleaner)
 ├── clients/
-│   ├── packages/shared/          # Współdzielone typy TS, klient API, kolejka odtwarzania (Zustand)
+│   ├── packages/shared/          # @sonus/shared — typy TS, SonusApiClient, kolejka + Autoplay, Sonus Connect, silnik Offline
 │   └── apps/
-│       ├── desktop/              # Electron + React + Vite + TypeScript
-│       └── mobile/               # React Native + TypeScript (react-native-track-player)
+│       ├── desktop/              # Electron + React + Vite + TypeScript (mDNS/WS, Chromecast/DLNA TV Cast, sonus-offline://)
+│       └── mobile/               # React Native + TypeScript (react-native-track-player, Expo Dev Client, tryb offline)
+├── docs/
+│   ├── design/                   # Mockup interfejsu aplikacji
+│   └── postman/                  # Kolekcje Postmana (Spring Boot + FastAPI internal) i środowisko lokalne
 └── scripts/
-    └── legacy-migration/         # Skrypt importujący lokalne pliki audio, polubienia i playlisty
+    └── legacy-migration/         # Skrypt importu lokalnych plików audio (SHA-256 + mutagen), polubień i playlist
 ```
 
-## Zasady architektoniczne
+## Kluczowe zasady architektoniczne
 
-- **Jedyny punkt wejścia:** Klienci komunikują się wyłącznie z `core-spring` (`:8080`). `media-ai-fastapi` działa wyłącznie w wewnętrznej sieci Dockera (`sonus-internal`, bez publikowania portów na hosta).
-- **Baza danych:** Schemat zarządzany przez Flyway w `backend/core-spring/src/main/resources/db/migration/`. Kolumny `pgvector` (`vector(512)`) istnieją w SQL od początku i są zarządzane wyłącznie przez FastAPI.
-- **Zdarzenia:** Spring Boot publikuje zdarzenia `TRACK_PLAYED` na Redis Streams (`sonus:events`).
-- **Storage:** Cloudflare R2 (produkcja) lub lokalny MinIO w trybie deweloperskim (`--profile dev-storage`).
+- **Jedyny punkt wejścia:** Klienci komunikują się wyłącznie ze Spring Bootem (w produkcji wyłącznie przez **Caddy** na portach `80`/`443`). FastAPI oraz ML Worker działają wyłącznie w prywatnej sieci Dockera (`sonus-internal`) chronione nagłówkiem `X-Internal-Api-Key`.
+- **Baza danych i `pgvector`:** Schemat zarządzany wyłącznie przez **Flyway** (`ddl-auto: validate`). Kolumny `audio_embedding vector(512)` i `taste_embedding vector(512)` są obsługiwane wyłącznie przez FastAPI/ML Worker.
+- **Zdarzenia i AI:** Spring Boot publikuje `TRACK_PLAYED` na Redis Streams (`sonus:events`). Niezależny kontener `media-ai-worker` generuje wektory LAION-CLAP, aktualizuje profil gustu użytkownika i pilnuje limitu cache'u LRU (nigdy nie usuwa utworów `LOCAL`).
+- **Cache metadanych:** Agresywny cache w Redisie dla `ytmusicapi` (teksty piosenek 7 dni / brak tekstu 24h, artyści i albumy 24h, listy przebojów i nastroje 6h, podpowiedzi 1h).
 
-## Szybki start (infrastruktura bazowa)
+## Szybki start — Development (lokalnie)
 
 ```bash
 cp .env.example .env
-# Uruchomienie PostgreSQL (pgvector) + Redis:
-docker compose up -d postgres redis
-# Lub z lokalnym MinIO (emulacja Cloudflare R2):
-docker compose --profile dev-storage up -d postgres redis minio minio-init
+
+# 1. Start pełnego backendu + lokalny MinIO (emulacja R2)
+docker compose --profile dev-storage up -d --build
+
+# 2. Frontend (Electron Desktop)
+cd clients
+pnpm install
+pnpm build --filter @sonus/shared
+pnpm --filter @sonus/desktop dev
+
+# 3. Frontend (Mobile — Expo Dev Client)
+pnpm --filter @sonus/mobile start -- -c
+```
+
+## Szybki start — Produkcja (VPS + Caddy + Cloudflare R2)
+
+```bash
+cp .env.prod.example .env.prod
+chmod 600 .env.prod
+# Uzupełnij domenę, klucze Cloudflare R2 oraz silne hasła w .env.prod
+
+docker compose -f docker-compose.prod.yml --env-file .env.prod config --quiet
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```

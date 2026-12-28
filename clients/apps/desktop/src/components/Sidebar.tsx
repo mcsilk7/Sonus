@@ -119,9 +119,11 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <div className="sidebar-brand-dot">
-          <Music size={14} />
-        </div>
+        <img
+          src="./icon.svg"
+          alt="Sonus"
+          style={{ width: 28, height: 28, borderRadius: 8, display: 'block' }}
+        />
         <span className="sidebar-brand-title">Sonus</span>
       </div>
 
