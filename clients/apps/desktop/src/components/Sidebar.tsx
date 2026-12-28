@@ -1,11 +1,24 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import type { PlaylistSummary, Track, User } from '@sonus/shared';
-import { Clock, Home, LogOut, Music, Plus, Search } from 'lucide-react';
+import {
+  Clock,
+  CloudOff,
+  Download,
+  Home,
+  LogOut,
+  Music,
+  Plus,
+  Search,
+  Settings,
+} from 'lucide-react';
+import { useOfflineStore } from '../lib/sonus';
 
 export type ActiveView =
   | { type: 'home' }
   | { type: 'search'; initialQuery?: string }
   | { type: 'library' }
+  | { type: 'downloads' }
+  | { type: 'settings' }
   | { type: 'likes' }
   | { type: 'history' }
   | { type: 'playlist'; playlistId: string }
@@ -15,8 +28,10 @@ interface SidebarProps {
   user: User;
   activeView: ActiveView;
   playlists: PlaylistSummary[];
+  isSonusConnectActive: boolean;
   onSelectView: (view: ActiveView) => void;
   onCreatePlaylist: (name: string, description: string) => Promise<void>;
+  onToggleOfflineMode: () => Promise<void>;
   onLogout: () => Promise<void>;
 }
 
@@ -24,14 +39,55 @@ export function Sidebar({
   user,
   activeView,
   playlists,
+  isSonusConnectActive,
   onSelectView,
   onCreatePlaylist,
+  onToggleOfflineMode,
   onLogout,
 }: SidebarProps) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const isOnline = useOfflineStore((s) => s.isOnline);
+  const manualOfflineMode = useOfflineStore((s) => s.manualOfflineMode);
+  const downloadedTracks = useOfflineStore((s) => s.downloadedTracks);
+  const downloadedPlaylists = useOfflineStore((s) => s.downloadedPlaylists);
+  const downloadQueue = useOfflineStore((s) => s.downloadQueue);
+
+  const isEffectiveOffline = !isOnline || manualOfflineMode;
+  const downloadedCount = Object.keys(downloadedTracks).length;
+  const activeDownloadsCount = Object.values(downloadQueue).filter(
+    (t) => t.status === 'queued' || t.status === 'downloading'
+  ).length;
+
+  const displayedPlaylists = useMemo<PlaylistSummary[]>(() => {
+    if (playlists.length > 0 && !isEffectiveOffline) {
+      return playlists;
+    }
+    const merged = new Map<string, PlaylistSummary>();
+    for (const pl of playlists) {
+      merged.set(pl.id, pl);
+    }
+    for (const saved of Object.values(downloadedPlaylists)) {
+      if (!merged.has(saved.id)) {
+        merged.set(saved.id, {
+          id: saved.id,
+          ownerId: saved.ownerId,
+          ownerUsername: saved.ownerUsername,
+          name: saved.name,
+          description: saved.description,
+          coverUrl: saved.coverUrl,
+          isPublic: saved.isPublic,
+          trackCount: saved.trackIds.length,
+          createdAt: saved.downloadedAt,
+          updatedAt: saved.downloadedAt,
+        });
+      }
+    }
+    return Array.from(merged.values());
+  }, [playlists, downloadedPlaylists, isEffectiveOffline]);
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -98,6 +154,24 @@ export function Sidebar({
 
         <button
           type="button"
+          className={`nav-item ${activeView.type === 'downloads' ? 'active' : ''}`}
+          onClick={() => onSelectView({ type: 'downloads' })}
+        >
+          <span className="nav-item-left">
+            <Download size={17} />
+            <span className="nav-item-label">Pobrane</span>
+          </span>
+          {(activeDownloadsCount > 0 || downloadedCount > 0) && (
+            <span
+              className={`nav-count-badge ${activeDownloadsCount > 0 ? 'downloading' : ''}`}
+            >
+              {activeDownloadsCount > 0 ? `↓${activeDownloadsCount}` : downloadedCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           className={`nav-item ${activeView.type === 'history' ? 'active' : ''}`}
           onClick={() => onSelectView({ type: 'history' })}
         >
@@ -106,24 +180,37 @@ export function Sidebar({
             <span className="nav-item-label">Historia</span>
           </span>
         </button>
+
+        <button
+          type="button"
+          className={`nav-item ${activeView.type === 'settings' ? 'active' : ''}`}
+          onClick={() => onSelectView({ type: 'settings' })}
+        >
+          <span className="nav-item-left">
+            <Settings size={17} />
+            <span className="nav-item-label">Ustawienia</span>
+          </span>
+        </button>
       </nav>
 
       <div className="sidebar-divider" />
 
       <div className="sidebar-section-header">
         <span className="sidebar-section-label">TWOJE PLAYLISTY</span>
-        <button
-          type="button"
-          className="icon-btn"
-          style={{ width: 26, height: 26 }}
-          title="Nowa playlista"
-          onClick={() => setCreating((prev) => !prev)}
-        >
-          <Plus size={15} />
-        </button>
+        {!isEffectiveOffline && (
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ width: 26, height: 26 }}
+            title="Nowa playlista"
+            onClick={() => setCreating((prev) => !prev)}
+          >
+            <Plus size={15} />
+          </button>
+        )}
       </div>
 
-      {creating && (
+      {creating && !isEffectiveOffline && (
         <form className="new-playlist-form" onSubmit={handleCreate}>
           <input
             className="input"
@@ -163,7 +250,7 @@ export function Sidebar({
       )}
 
       <div className="playlists-scroll">
-        {playlists.map((pl) => {
+        {displayedPlaylists.map((pl) => {
           const isSelected = activeView.type === 'playlist' && activeView.playlistId === pl.id;
           return (
             <button
@@ -185,6 +272,21 @@ export function Sidebar({
           <span className="nav-item-label">Ulubione utwory</span>
         </button>
       </div>
+
+      {/* Compact Offline Mode Switch */}
+      <button
+        type="button"
+        className={`sidebar-offline-toggle ${manualOfflineMode ? 'active' : ''}`}
+        title={
+          isSonusConnectActive && !manualOfflineMode
+            ? 'Niedostępne, gdy aktywne jest Sonus Connect'
+            : 'Przełącz Tryb Offline'
+        }
+        onClick={() => void onToggleOfflineMode()}
+      >
+        <CloudOff size={14} />
+        <span>{manualOfflineMode ? 'Tryb Offline: Wł.' : 'Tryb Offline'}</span>
+      </button>
 
       <div className="sidebar-footer">
         <div className="sidebar-user">

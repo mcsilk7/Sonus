@@ -5,6 +5,7 @@ import type {
   AutoplayRecommendationsResponse,
   AutoplayRequest,
   CreatePlaylistRequest,
+  DownloadResponse,
   HomeRecommendationsResponse,
   LikedTrackItem,
   LikeStatusResponse,
@@ -18,6 +19,8 @@ import type {
   RegisterRequest,
   SearchResponse,
   SourceProvider,
+  SyncHistoryRequest,
+  SyncHistoryResponse,
   Track,
   UpdatePlaylistRequest,
   User,
@@ -68,7 +71,9 @@ export class SonusApiClient {
   private originUrl: string;
   private readonly storage: TokenStorage;
   private readonly onSessionExpired?: () => void;
-  private refreshPromise: Promise<AuthTokens | null> | null = null;
+  private refreshPromise: Promise<
+    { status: 'refreshed'; tokens: AuthTokens } | { status: 'unauthorized' } | { status: 'network_error' }
+  > | null = null;
 
   constructor(options: SonusApiClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
@@ -97,6 +102,19 @@ export class SonusApiClient {
     const normalizedPath = playback.streamUrl.startsWith('/')
       ? playback.streamUrl
       : `/${playback.streamUrl}`;
+    return `${this.originUrl}${normalizedPath}`;
+  }
+
+  resolveDownloadSourceUrl(download: DownloadResponse): string {
+    if (
+      download.downloadUrl.startsWith('http://') ||
+      download.downloadUrl.startsWith('https://')
+    ) {
+      return download.downloadUrl;
+    }
+    const normalizedPath = download.downloadUrl.startsWith('/')
+      ? download.downloadUrl
+      : `/${download.downloadUrl}`;
     return `${this.originUrl}${normalizedPath}`;
   }
 
@@ -182,6 +200,10 @@ export class SonusApiClient {
 
   async resolvePlayback(trackId: string): Promise<PlaybackResponse> {
     return this.request<PlaybackResponse>(`/tracks/${trackId}/playback`);
+  }
+
+  async resolveDownload(trackId: string): Promise<DownloadResponse> {
+    return this.request<DownloadResponse>(`/tracks/${trackId}/download`);
   }
 
   // ---------------------------------------------------------------------------
@@ -273,6 +295,13 @@ export class SonusApiClient {
     });
   }
 
+  async syncOfflineHistory(payload: SyncHistoryRequest): Promise<SyncHistoryResponse> {
+    return this.request<SyncHistoryResponse>('/history/sync', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // AI Recommendations & Session Autoplay (v1.1)
   // ---------------------------------------------------------------------------
@@ -321,12 +350,14 @@ export class SonusApiClient {
     });
 
     if (response.status === 401 && !skipAuth && !isRetry) {
-      const refreshed = await this.refreshTokensSingleFlight();
-      if (refreshed) {
+      const outcome = await this.refreshTokensSingleFlight();
+      if (outcome.status === 'refreshed') {
         return this.request<T>(path, { ...init, isRetry: true });
       }
-      await this.storage.setTokens(null);
-      this.onSessionExpired?.();
+      if (outcome.status === 'unauthorized') {
+        await this.storage.setTokens(null);
+        this.onSessionExpired?.();
+      }
     }
 
     if (!response.ok) {
@@ -351,7 +382,9 @@ export class SonusApiClient {
     return (await response.json()) as T;
   }
 
-  private async refreshTokensSingleFlight(): Promise<AuthTokens | null> {
+  private async refreshTokensSingleFlight(): Promise<
+    { status: 'refreshed'; tokens: AuthTokens } | { status: 'unauthorized' } | { status: 'network_error' }
+  > {
     if (this.refreshPromise) {
       return this.refreshPromise;
     }
@@ -359,7 +392,7 @@ export class SonusApiClient {
     this.refreshPromise = (async () => {
       const existing = await this.storage.getTokens();
       if (!existing?.refreshToken) {
-        return null;
+        return { status: 'unauthorized' as const };
       }
 
       try {
@@ -370,7 +403,7 @@ export class SonusApiClient {
         });
 
         if (!response.ok) {
-          return null;
+          return { status: 'unauthorized' as const };
         }
 
         const data = (await response.json()) as AuthResponse;
@@ -379,9 +412,10 @@ export class SonusApiClient {
           refreshToken: data.refreshToken,
         };
         await this.storage.setTokens(freshTokens);
-        return freshTokens;
+        return { status: 'refreshed' as const, tokens: freshTokens };
       } catch {
-        return null;
+        // Network offline/unreachable — do NOT wipe tokens or force logout
+        return { status: 'network_error' as const };
       } finally {
         this.refreshPromise = null;
       }

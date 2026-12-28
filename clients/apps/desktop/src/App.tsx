@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { PlaylistSummary, Track } from '@sonus/shared';
+import { CloudOff } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { CollectionView } from './components/CollectionView';
+import { DownloadedView } from './components/DownloadedView';
 import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
 import { LibraryView } from './components/LibraryView';
@@ -10,9 +12,16 @@ import { PlayerBar } from './components/PlayerBar';
 import { PlaylistView } from './components/PlaylistView';
 import { QueueDrawer } from './components/QueueDrawer';
 import { SearchView } from './components/SearchView';
+import { SettingsView } from './components/SettingsView';
 import { Sidebar, type ActiveView } from './components/Sidebar';
 import { useSonusConnectReceiver } from './hooks/useSonusConnectReceiver';
-import { apiClient, useAuthStore, usePlayerStore } from './lib/sonus';
+import {
+  apiClient,
+  offlineStore,
+  useAuthStore,
+  useOfflineStore,
+  usePlayerStore,
+} from './lib/sonus';
 
 export function App() {
   const user = useAuthStore((s) => s.user);
@@ -23,6 +32,15 @@ export function App() {
 
   const syncTrackLiked = usePlayerStore((s) => s.syncTrackLiked);
   const resetPlayer = usePlayerStore((s) => s.reset);
+
+  const isOnline = useOfflineStore((s) => s.isOnline);
+  const manualOfflineMode = useOfflineStore((s) => s.manualOfflineMode);
+  const offlineError = useOfflineStore((s) => s.lastError);
+  const setManualOfflineMode = useOfflineStore((s) => s.setManualOfflineMode);
+  const clearOfflineError = useOfflineStore((s) => s.clearError);
+  const pendingHistoryCount = useOfflineStore((s) => s.pendingHistoryEvents.length);
+
+  const isEffectiveOffline = !isOnline || manualOfflineMode;
 
   const [activeView, setActiveView] = useState<ActiveView>({ type: 'home' });
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
@@ -46,9 +64,44 @@ export function App() {
     showToast
   );
 
+  const isSonusConnectActive = Boolean(
+    connectReceiver.status?.connectedController || connectReceiver.activeCastDevice
+  );
+
+  // Hydrate offline metadata BEFORE auth bootstrap so cachedUser is available offline
   useEffect(() => {
-    void bootstrap();
+    void (async () => {
+      await offlineStore.getState().hydrate();
+      await bootstrap();
+      if (offlineStore.getState().isOfflineEffective()) {
+        setActiveView({ type: 'downloads' });
+      }
+    })();
   }, [bootstrap]);
+
+  useEffect(() => {
+    if (offlineError) {
+      showToast(offlineError);
+      clearOfflineError();
+    }
+  }, [offlineError, clearOfflineError, showToast]);
+
+  const handleToggleOfflineMode = useCallback(async () => {
+    const next = !manualOfflineMode;
+    if (next && isSonusConnectActive) {
+      showToast(
+        'Tryb Offline jest niedostępny, gdy aktywne jest połączenie Sonus Connect lub odtwarzanie na TV.'
+      );
+      return;
+    }
+    await setManualOfflineMode(next);
+    if (next) {
+      setActiveView({ type: 'downloads' });
+      showToast('Włączono Tryb Offline');
+    } else {
+      showToast('Wyłączono Tryb Offline — przywrócono tryb online');
+    }
+  }, [isSonusConnectActive, manualOfflineMode, setManualOfflineMode, showToast]);
 
   const loadPlaylists = useCallback(async () => {
     try {
@@ -69,16 +122,16 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && !isEffectiveOffline) {
       void loadPlaylists();
       void loadLikedCount();
-    } else {
+    } else if (!isAuthenticated) {
       setPlaylists([]);
       setLikedCount(0);
       setSearchResults([]);
       setLikedOverrides({});
     }
-  }, [isAuthenticated, loadPlaylists, loadLikedCount]);
+  }, [isAuthenticated, isEffectiveOffline, loadPlaylists, loadLikedCount]);
 
   const handleToggleLike = useCallback(
     async (track: Track) => {
@@ -174,12 +227,53 @@ export function App() {
           user={user}
           activeView={activeView}
           playlists={playlists}
+          isSonusConnectActive={isSonusConnectActive}
           onSelectView={setActiveView}
           onCreatePlaylist={handleCreatePlaylist}
+          onToggleOfflineMode={handleToggleOfflineMode}
           onLogout={handleLogout}
         />
 
         <main className="main-content">
+          {isEffectiveOffline && (
+            <div className="offline-banner">
+              <div className="offline-banner-left">
+                <CloudOff size={15} />
+                <span>
+                  <strong>Tryb Offline</strong> —{' '}
+                  {!isOnline
+                    ? 'brak połączenia z internetem.'
+                    : 'włączony ręcznie.'}{' '}
+                  Odtwarzane są wyłącznie pobrane utwory
+                  {pendingHistoryCount > 0
+                    ? ` · ${pendingHistoryCount} odsłuchań czeka na synchronizację`
+                    : ''}
+                  .
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {activeView.type !== 'downloads' && (
+                  <button
+                    type="button"
+                    className="connect-disconnect-btn"
+                    onClick={() => setActiveView({ type: 'downloads' })}
+                  >
+                    Pobrane
+                  </button>
+                )}
+                {manualOfflineMode && isOnline && (
+                  <button
+                    type="button"
+                    className="connect-disconnect-btn"
+                    onClick={() => void handleToggleOfflineMode()}
+                  >
+                    Wróć online
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {activeView.type === 'home' && (
             <HomeView
               user={user}
@@ -189,6 +283,22 @@ export function App() {
               onSelectView={setActiveView}
               onToggleLike={handleToggleLike}
               onAddToPlaylist={handleAddToPlaylist}
+            />
+          )}
+
+          {activeView.type === 'downloads' && (
+            <DownloadedView
+              playlists={playlists}
+              onSelectView={setActiveView}
+              onToggleLike={handleToggleLike}
+              onAddToPlaylist={handleAddToPlaylist}
+            />
+          )}
+
+          {activeView.type === 'settings' && (
+            <SettingsView
+              isSonusConnectActive={isSonusConnectActive}
+              onNotify={showToast}
             />
           )}
 

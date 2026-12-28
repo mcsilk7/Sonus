@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron';
 import path from 'node:path';
 import {
   SonusConnectServer,
@@ -6,13 +6,31 @@ import {
   type RemotePlaybackState,
 } from './connectServer.cjs';
 import {
+  OfflineStorageManager,
+  type ElectronDownloadParams,
+} from './offlineManager.cjs';
+import {
   LanDeviceAndCastManager,
   type CastAudioMedia,
 } from './tvCastManager.cjs';
 
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'sonus-offline',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true,
+    },
+  },
+]);
+
 let mainWindow: BrowserWindow | null = null;
 let connectServer: SonusConnectServer | null = null;
 let castManager: LanDeviceAndCastManager | null = null;
+let offlineManager: OfflineStorageManager | null = null;
 
 function sendToRenderer(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -226,8 +244,75 @@ function setupConnectIpc(): void {
   });
 }
 
+function setupOfflineIpc(): void {
+  offlineManager = new OfflineStorageManager(app.getPath('userData'));
+
+  ipcMain.handle(
+    'sonus-offline:download',
+    async (_event, params: ElectronDownloadParams) => {
+      if (!offlineManager) {
+        throw new Error('Offline manager niedostępny');
+      }
+      return offlineManager.downloadFile(params, (progress) => {
+        sendToRenderer('sonus-offline:download-progress', progress);
+      });
+    }
+  );
+
+  ipcMain.handle('sonus-offline:cancel', async (_event, trackId: string) => {
+    await offlineManager?.cancelDownload(String(trackId));
+  });
+
+  ipcMain.handle('sonus-offline:delete', async (_event, trackId: string) => {
+    await offlineManager?.deleteFile(String(trackId));
+  });
+
+  ipcMain.handle('sonus-offline:get-local-uri', async (_event, trackId: string) => {
+    return (await offlineManager?.getLocalUri(String(trackId))) ?? null;
+  });
+
+  ipcMain.handle('sonus-offline:get-local-cover-uri', async (_event, trackId: string) => {
+    return (await offlineManager?.getLocalCoverUri(String(trackId))) ?? null;
+  });
+
+  ipcMain.handle('sonus-offline:get-storage-usage', async () => {
+    return (
+      (await offlineManager?.getStorageUsage()) ?? {
+        totalBytes: 0,
+        audioBytes: 0,
+        coverBytes: 0,
+        trackCount: 0,
+      }
+    );
+  });
+
+  ipcMain.handle('sonus-offline:save-metadata', async (_event, snapshot: unknown) => {
+    await offlineManager?.saveMetadata(snapshot);
+  });
+
+  ipcMain.handle('sonus-offline:load-metadata', async () => {
+    return (await offlineManager?.loadMetadata()) ?? null;
+  });
+
+  ipcMain.handle('sonus-offline:clear-all', async () => {
+    await offlineManager?.clearAll();
+  });
+}
+
 app.whenReady().then(async () => {
   setupConnectIpc();
+  setupOfflineIpc();
+
+  if (offlineManager) {
+    await offlineManager.initialize();
+    protocol.handle('sonus-offline', (request) => {
+      if (!offlineManager) {
+        return new Response('Offline manager unavailable', { status: 503 });
+      }
+      return offlineManager.handleProtocolRequest(request);
+    });
+  }
+
   createWindow();
 
   if (connectServer) {

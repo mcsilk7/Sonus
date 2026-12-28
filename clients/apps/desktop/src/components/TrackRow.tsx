@@ -4,8 +4,19 @@ import {
   type PlaylistSummary,
   type Track,
 } from '@sonus/shared';
-import { Download, Heart, ListPlus, Music, Pause, Play, Trash2 } from 'lucide-react';
-import { usePlayerStore } from '../lib/sonus';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Heart,
+  ListPlus,
+  Music,
+  Pause,
+  Play,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useOfflineStore, usePlayerStore } from '../lib/sonus';
 
 interface TrackRowProps {
   track: Track;
@@ -33,7 +44,20 @@ export function TrackRow({
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
 
+  const downloadedRecord = useOfflineStore((s) => s.downloadedTracks[track.id]);
+  const downloadTask = useOfflineStore((s) => s.downloadQueue[track.id]);
+  const isOnline = useOfflineStore((s) => s.isOnline);
+  const manualOfflineMode = useOfflineStore((s) => s.manualOfflineMode);
+  const downloadTrack = useOfflineStore((s) => s.downloadTrack);
+  const cancelDownload = useOfflineStore((s) => s.cancelDownload);
+  const removeDownloadedTrack = useOfflineStore((s) => s.removeDownloadedTrack);
+
+  const isEffectiveOffline = !isOnline || manualOfflineMode;
+  const isDownloaded = Boolean(downloadedRecord);
+  const isUnavailableOffline = isEffectiveOffline && !isDownloaded;
   const isCurrent = currentTrack?.id === track.id;
+
+  const coverSrc = downloadedRecord?.localCoverUri ?? track.coverUrl;
 
   const providerBadgeClass =
     track.sourceProvider === 'YOUTUBE'
@@ -42,12 +66,35 @@ export function TrackRow({
         ? 'badge-soundcloud'
         : 'badge-local';
 
+  const handleDownloadClick = () => {
+    if (isDownloaded) {
+      void removeDownloadedTrack(track.id);
+      return;
+    }
+    if (downloadTask && (downloadTask.status === 'queued' || downloadTask.status === 'downloading')) {
+      void cancelDownload(track.id);
+      return;
+    }
+    void downloadTrack(track);
+  };
+
   return (
-    <div className={`track-row ${isCurrent ? 'playing' : ''}`}>
+    <div
+      className={`track-row ${isCurrent ? 'playing' : ''} ${
+        isUnavailableOffline ? 'offline-unavailable' : ''
+      }`}
+    >
       <button
         type="button"
         className="track-index-btn"
-        title={isCurrent && isPlaying ? 'Pauza' : 'Odtwórz'}
+        disabled={isUnavailableOffline}
+        title={
+          isUnavailableOffline
+            ? 'Niedostępny w trybie offline'
+            : isCurrent && isPlaying
+              ? 'Pauza'
+              : 'Odtwórz'
+        }
         onClick={() => (isCurrent ? togglePlayPause() : onPlay())}
       >
         {isCurrent && isPlaying ? (
@@ -59,15 +106,22 @@ export function TrackRow({
         )}
       </button>
 
-      {track.coverUrl ? (
-        <img className="track-cover" src={track.coverUrl} alt={track.title} loading="lazy" />
+      {coverSrc ? (
+        <img className="track-cover" src={coverSrc} alt={track.title} loading="lazy" />
       ) : (
         <div className="track-cover">
           <Music size={17} />
         </div>
       )}
 
-      <div className="track-meta" onDoubleClick={onPlay}>
+      <div
+        className="track-meta"
+        onDoubleClick={() => {
+          if (!isUnavailableOffline) {
+            onPlay();
+          }
+        }}
+      >
         <div className="track-title">{track.title}</div>
         <div className="track-artist">
           {track.artist}
@@ -80,33 +134,84 @@ export function TrackRow({
           {formatProviderLabel(track.sourceProvider)}
         </span>
 
-        {track.cached && (
-          <span title="Zapisany w cache R2" style={{ color: '#6BA36B', display: 'inline-flex' }}>
-            <Download size={14} />
-          </span>
-        )}
-
         {extraBadge && <span className={`badge ${extraBadge.className}`}>{extraBadge.label}</span>}
+
+        {/* Offline download / progress / delete button */}
+        {downloadTask &&
+        (downloadTask.status === 'queued' || downloadTask.status === 'downloading') ? (
+          <button
+            type="button"
+            className="download-progress-pill"
+            title="Kliknij, aby anulować pobieranie"
+            onClick={handleDownloadClick}
+          >
+            <span>
+              {downloadTask.status === 'queued' ? 'Kolejka' : `${downloadTask.progress}%`}
+            </span>
+            <X size={12} />
+          </button>
+        ) : downloadTask?.status === 'failed' ? (
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ color: 'var(--danger)' }}
+            title={`Błąd pobierania: ${downloadTask.error ?? 'spróbuj ponownie'}`}
+            disabled={isEffectiveOffline}
+            onClick={() => void downloadTrack(track)}
+          >
+            <AlertCircle size={16} />
+          </button>
+        ) : isDownloaded ? (
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ color: 'var(--success)' }}
+            title="Pobrano offline (kliknij, aby usunąć z dysku)"
+            onClick={handleDownloadClick}
+          >
+            <CheckCircle2 size={16} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="icon-btn"
+            title={
+              isEffectiveOffline
+                ? 'Wyłącz Tryb Offline, aby pobierać utwory'
+                : 'Pobierz do odtwarzania offline'
+            }
+            disabled={isEffectiveOffline}
+            onClick={handleDownloadClick}
+          >
+            <Download size={15} />
+          </button>
+        )}
 
         <button
           type="button"
           className={`icon-btn ${track.liked ? 'liked' : ''}`}
           title={track.liked ? 'Usuń z ulubionych' : 'Dodaj do ulubionych'}
+          disabled={isEffectiveOffline}
           onClick={() => onToggleLike(track)}
         >
-          <Heart size={16} fill={track.liked ? '#FF6A3D' : 'none'} stroke={track.liked ? '#FF6A3D' : 'currentColor'} />
+          <Heart
+            size={16}
+            fill={track.liked ? '#FF6A3D' : 'none'}
+            stroke={track.liked ? '#FF6A3D' : 'currentColor'}
+          />
         </button>
 
         <button
           type="button"
           className="icon-btn"
           title="Dodaj do kolejki"
+          disabled={isUnavailableOffline}
           onClick={() => addToQueue(track)}
         >
           <ListPlus size={16} />
         </button>
 
-        {playlists && playlists.length > 0 && onAddToPlaylist && (
+        {!isEffectiveOffline && playlists && playlists.length > 0 && onAddToPlaylist && (
           <select
             className="playlist-select"
             aria-label="Dodaj do playlisty"
@@ -128,7 +233,7 @@ export function TrackRow({
           </select>
         )}
 
-        {onRemoveFromPlaylist && (
+        {!isEffectiveOffline && onRemoveFromPlaylist && (
           <button
             type="button"
             className="icon-btn"

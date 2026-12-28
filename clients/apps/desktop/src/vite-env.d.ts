@@ -4,8 +4,12 @@ import type {
   CastMediaPayload,
   ConnectCommandAction,
   ConnectReceiverStatus,
+  DownloadFileResult,
+  DownloadProgressInfo,
+  OfflineMetadataSnapshot,
   PendingPairRequest,
   RemotePlaybackState,
+  StorageUsageInfo,
 } from '@sonus/shared';
 
 export interface DesktopIncomingCommand {
@@ -53,9 +57,29 @@ export interface SonusDesktopConnectBridge {
   ) => () => void;
 }
 
+export interface SonusDesktopOfflineBridge {
+  downloadFile: (params: {
+    trackId: string;
+    url: string;
+    mimeType: string | null;
+    suggestedFileName: string;
+    coverUrl?: string | null;
+  }) => Promise<DownloadFileResult>;
+  cancelDownload: (trackId: string) => Promise<void>;
+  deleteFile: (trackId: string) => Promise<void>;
+  getLocalUri: (trackId: string) => Promise<string | null>;
+  getLocalCoverUri: (trackId: string) => Promise<string | null>;
+  getStorageUsage: () => Promise<StorageUsageInfo>;
+  saveMetadata: (snapshot: OfflineMetadataSnapshot) => Promise<void>;
+  loadMetadata: () => Promise<OfflineMetadataSnapshot | null>;
+  clearAll: () => Promise<void>;
+  onDownloadProgress: (cb: (info: DownloadProgressInfo) => void) => () => void;
+}
+
 export interface SonusDesktopBridge {
   platform: string;
   connect?: SonusDesktopConnectBridge;
+  offline?: SonusDesktopOfflineBridge;
 }
 
 declare global {

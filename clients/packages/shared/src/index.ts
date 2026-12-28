@@ -4,3 +4,4 @@ export * from './store/authStore';
 export * from './store/playerStore';
 export * from './utils/format';
 export * from './connect';
+export * from './offline';

@@ -50,4 +50,23 @@ contextBridge.exposeInMainWorld('sonusDesktop', {
     onControllerStateUpdate: <T,>(cb: (payload: T) => void): Unsubscribe =>
       subscribe('sonus-connect:controller-state', cb),
   },
+  offline: {
+    downloadFile: (params: unknown) =>
+      ipcRenderer.invoke('sonus-offline:download', params),
+    cancelDownload: (trackId: string) =>
+      ipcRenderer.invoke('sonus-offline:cancel', trackId),
+    deleteFile: (trackId: string) =>
+      ipcRenderer.invoke('sonus-offline:delete', trackId),
+    getLocalUri: (trackId: string) =>
+      ipcRenderer.invoke('sonus-offline:get-local-uri', trackId),
+    getLocalCoverUri: (trackId: string) =>
+      ipcRenderer.invoke('sonus-offline:get-local-cover-uri', trackId),
+    getStorageUsage: () => ipcRenderer.invoke('sonus-offline:get-storage-usage'),
+    saveMetadata: (snapshot: unknown) =>
+      ipcRenderer.invoke('sonus-offline:save-metadata', snapshot),
+    loadMetadata: () => ipcRenderer.invoke('sonus-offline:load-metadata'),
+    clearAll: () => ipcRenderer.invoke('sonus-offline:clear-all'),
+    onDownloadProgress: <T,>(cb: (info: T) => void): Unsubscribe =>
+      subscribe('sonus-offline:download-progress', cb),
+  },
 });

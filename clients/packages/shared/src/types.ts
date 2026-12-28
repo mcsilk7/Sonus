@@ -72,6 +72,36 @@ export interface PlaybackResponse {
   expiresInSeconds: number | null;
 }
 
+export interface DownloadResponse {
+  trackId: string;
+  mode: PlaybackMode;
+  downloadUrl: string;
+  fileSizeBytes: number | null;
+  mimeType: string | null;
+  coverUrl: string | null;
+  suggestedFileName: string;
+  cached: boolean;
+  expiresInSeconds: number | null;
+}
+
+export interface OfflineHistoryEntry {
+  trackId: string;
+  listenedMs: number;
+  completed: boolean;
+  skipped: boolean;
+  playedAt: string;
+}
+
+export interface SyncHistoryRequest {
+  entries: OfflineHistoryEntry[];
+}
+
+export interface SyncHistoryResponse {
+  syncedCount: number;
+  skippedMissingTracks: number;
+  items: ListeningHistoryItem[];
+}
+
 export interface PlaylistSummary {
   id: string;
   ownerId: string;

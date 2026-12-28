@@ -35,7 +35,7 @@ import {
   consumePendingSeekAfterLoad,
   registerAudioSeekHandler,
 } from '../lib/audioBridge';
-import { playerStore, usePlayerStore } from '../lib/sonus';
+import { playerStore, useOfflineStore, usePlayerStore } from '../lib/sonus';
 
 interface PlayerBarProps {
   queueOpen: boolean;
@@ -122,6 +122,11 @@ export function PlayerBar({
   const displayedTrack = isPlayingOnPhone
     ? (phonePlaybackState?.currentTrack ?? currentTrack)
     : currentTrack;
+  const localCoverUri = useOfflineStore((s) =>
+    displayedTrack ? (s.downloadedTracks[displayedTrack.id]?.localCoverUri ?? null) : null
+  );
+  const displayedCoverSrc = localCoverUri ?? displayedTrack?.coverUrl ?? null;
+  const isPlayingOfflineFile = Boolean(resolvedAudioUrl?.startsWith('sonus-offline://'));
   const displayedIsPlaying = isPlayingOnPhone
     ? Boolean(phonePlaybackState?.isPlaying)
     : isPlaying;
@@ -464,11 +469,11 @@ export function PlayerBar({
 
         {/* Left: Now Playing */}
         <div className="player-now">
-          {displayedTrack?.coverUrl ? (
+          {displayedCoverSrc ? (
             <img
               className="player-cover"
-              src={displayedTrack.coverUrl}
-              alt={displayedTrack.title}
+              src={displayedCoverSrc}
+              alt={displayedTrack?.title ?? 'Okładka'}
             />
           ) : (
             <div className="player-cover">
@@ -609,9 +614,17 @@ export function PlayerBar({
 
           {playback && (
             <span
-              className={`badge ${playback.mode === 'PRESIGNED_URL' ? 'badge-cached' : 'badge-soundcloud'}`}
+              className={`badge ${
+                isPlayingOfflineFile || playback.mode === 'PRESIGNED_URL'
+                  ? 'badge-cached'
+                  : 'badge-soundcloud'
+              }`}
             >
-              {playback.mode === 'PRESIGNED_URL' ? 'R2' : 'Stream'}
+              {isPlayingOfflineFile
+                ? 'Offline'
+                : playback.mode === 'PRESIGNED_URL'
+                  ? 'R2'
+                  : 'Stream'}
             </span>
           )}
 

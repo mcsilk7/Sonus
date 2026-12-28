@@ -1,6 +1,12 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { SonusApiClient } from '../api/client';
-import type { PlaybackResponse, RepeatMode, Track } from '../types';
+import type { OfflineHistoryEntry, PlaybackResponse, RepeatMode, Track } from '../types';
+
+export interface CreatePlayerStoreOptions {
+  resolveLocalAudioUri?: (trackId: string) => Promise<string | null> | string | null;
+  isOfflineMode?: () => boolean;
+  onOfflineHistoryEvent?: (entry: OfflineHistoryEntry) => void;
+}
 
 export interface PlayerState {
   queue: Track[];
@@ -48,7 +54,10 @@ const MIN_SKIP_REPORT_MS = 1000;
 const AUTOPLAY_PREFETCH_THRESHOLD = 1;
 const AUTOPLAY_BATCH_LIMIT = 8;
 
-export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerState> {
+export function createPlayerStore(
+  apiClient: SonusApiClient,
+  options: CreatePlayerStoreOptions = {}
+): StoreApi<PlayerState> {
   let loadSequence = 0;
   let autoplayInFlight: Promise<Track[]> | null = null;
 
@@ -64,15 +73,36 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
     if (!completed && skipped && listenedMs < MIN_SKIP_REPORT_MS) {
       return;
     }
+    const clampedMs = Math.max(0, Math.round(listenedMs));
+    const playedAt = new Date().toISOString();
+
+    if (options.isOfflineMode?.()) {
+      options.onOfflineHistoryEvent?.({
+        trackId: track.id,
+        listenedMs: clampedMs,
+        completed,
+        skipped,
+        playedAt,
+      });
+      return;
+    }
+
     void apiClient
       .recordPlay({
         trackId: track.id,
-        listenedMs: Math.max(0, Math.round(listenedMs)),
+        listenedMs: clampedMs,
         completed,
         skipped,
       })
       .catch(() => {
-        // Non-blocking telemetry: playback should never fail if history call errors
+        // Buffer offline if network dropped mid-session so AI recommendations don't lose the play
+        options.onOfflineHistoryEvent?.({
+          trackId: track.id,
+          listenedMs: clampedMs,
+          completed,
+          skipped,
+          playedAt,
+        });
       });
   };
 
@@ -80,6 +110,10 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
     const fetchAutoplayTracks = async (): Promise<Track[]> => {
       if (autoplayInFlight) {
         return autoplayInFlight;
+      }
+
+      if (options.isOfflineMode?.()) {
+        return [];
       }
 
       const snapshot = get();
@@ -171,6 +205,42 @@ export function createPlayerStore(apiClient: SonusApiClient): StoreApi<PlayerSta
       maybePrefetchAutoplay(index);
 
       try {
+        // Offline-First Playback: always prefer locally downloaded audio if available
+        const localUri = await Promise.resolve(
+          options.resolveLocalAudioUri?.(track.id)
+        ).catch(() => null);
+
+        if (requestId !== loadSequence) {
+          return;
+        }
+
+        if (localUri) {
+          set({
+            playback: {
+              trackId: track.id,
+              mode: 'PRESIGNED_URL',
+              streamUrl: localUri,
+              mimeType: null,
+              cached: true,
+              expiresInSeconds: null,
+            },
+            resolvedAudioUrl: localUri,
+            isLoadingTrack: false,
+            isPlaying: true,
+            error: null,
+          });
+          return;
+        }
+
+        if (options.isOfflineMode?.()) {
+          set({
+            isLoadingTrack: false,
+            isPlaying: false,
+            error: 'Ten utwór nie jest pobrany. Przejdź online lub wybierz utwór z zakładki Pobrane.',
+          });
+          return;
+        }
+
         const playback = await apiClient.resolvePlayback(track.id);
         if (requestId !== loadSequence) {
           return;
