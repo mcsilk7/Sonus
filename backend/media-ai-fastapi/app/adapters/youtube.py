@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
+from pathlib import Path
 from typing import Any
 
 import yt_dlp
@@ -13,14 +15,49 @@ from app.adapters.base import (
     parse_duration_ms,
     select_direct_audio_format,
 )
+from app.core.config import Settings
 from app.models.schemas import ResolvedStreamInfo, SearchTrackResult, SourceProvider
 
 logger = logging.getLogger(__name__)
 
 
 class YouTubeAdapter(MediaProviderAdapter):
-    def __init__(self) -> None:
+    def __init__(self, settings: Settings | None = None) -> None:
         self._ytmusic = YTMusic()
+        self._settings = settings
+
+    def _build_ytdlp_opts(self, base_opts: dict[str, Any]) -> dict[str, Any]:
+        opts = dict(base_opts)
+        if not self._settings:
+            return opts
+
+        cookies_path_raw = (self._settings.ytdlp_cookies_file or "").strip()
+        if cookies_path_raw:
+            src = Path(cookies_path_raw)
+            if src.is_file() and src.stat().st_size > 0:
+                # Copy read-only mounted cookies.txt to writable cache dir because yt-dlp
+                # rewrites the cookie jar on exit and would fail on a :ro bind mount.
+                writable_copy = self._settings.cache_path / "ytdlp-cookies.txt"
+                try:
+                    shutil.copyfile(src, writable_copy)
+                    opts["cookiefile"] = str(writable_copy)
+                except OSError as exc:
+                    logger.warning("Unable to copy cookies file %s: %s", src, exc)
+                    opts["cookiefile"] = str(src)
+            else:
+                logger.warning("Configured YTDLP_COOKIES_FILE does not exist or is empty: %s", src)
+
+        proxy_url = (self._settings.ytdlp_proxy_url or "").strip()
+        if proxy_url:
+            opts["proxy"] = proxy_url
+
+        pot_url = (self._settings.ytdlp_pot_provider_url or "").strip().rstrip("/")
+        if pot_url:
+            extractor_args = dict(opts.get("extractor_args") or {})
+            extractor_args["youtubepot-bgutilhttp"] = {"base_url": [pot_url]}
+            opts["extractor_args"] = extractor_args
+
+        return opts
 
     @property
     def provider(self) -> SourceProvider:
@@ -248,13 +285,15 @@ class YouTubeAdapter(MediaProviderAdapter):
         return results
 
     def _search_ytdlp_fallback(self, query: str, limit: int) -> list[SearchTrackResult]:
-        ydl_opts: dict[str, Any] = {
-            "quiet": True,
-            "no_warnings": True,
-            "extract_flat": "in_playlist",
-            "skip_download": True,
-            "default_search": f"ytsearch{limit}",
-        }
+        ydl_opts = self._build_ytdlp_opts(
+            {
+                "quiet": True,
+                "no_warnings": True,
+                "extract_flat": "in_playlist",
+                "skip_download": True,
+                "default_search": f"ytsearch{limit}",
+            }
+        )
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
 
@@ -288,13 +327,15 @@ class YouTubeAdapter(MediaProviderAdapter):
         return results
 
     def _extract_stream(self, target_url: str) -> ResolvedStreamInfo:
-        ydl_opts: dict[str, Any] = {
-            "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
-            "noplaylist": True,
-            "quiet": True,
-            "no_warnings": True,
-            "skip_download": True,
-        }
+        ydl_opts = self._build_ytdlp_opts(
+            {
+                "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
+                "noplaylist": True,
+                "quiet": True,
+                "no_warnings": True,
+                "skip_download": True,
+            }
+        )
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(target_url, download=False)
 

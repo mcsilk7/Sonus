@@ -409,3 +409,29 @@ async def test_explore_playlist_detail_maps_unified_tracks_and_caches_6h() -> No
     assert redis.ttls["sonus:meta:explore_playlist:PL_TOP_PL:50"] == 6 * 3600
 
 
+def test_ytdlp_anti_bot_options_configure_cookies_proxy_and_pot_provider(tmp_path) -> None:
+    from app.adapters.youtube import YouTubeAdapter
+
+    cookies_src = tmp_path / "cookies.txt"
+    cookies_src.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\t1\n", encoding="utf-8")
+    cache_dir = tmp_path / "cache"
+
+    settings = Settings(
+        audio_cache_dir=str(cache_dir),
+        ytdlp_cookies_file=str(cookies_src),
+        ytdlp_proxy_url="socks5://127.0.0.1:1080",
+        ytdlp_pot_provider_url="http://bgutil-pot-provider:4416/",
+    )
+    adapter = YouTubeAdapter(settings=settings)
+    opts = adapter._build_ytdlp_opts({"quiet": True})
+
+    assert opts["proxy"] == "socks5://127.0.0.1:1080"
+    assert opts["extractor_args"]["youtubepot-bgutilhttp"]["base_url"] == [
+        "http://bgutil-pot-provider:4416"
+    ]
+    # Cookies must be copied into writable cache dir (safe with read-only mount)
+    assert opts["cookiefile"] == str(cache_dir / "ytdlp-cookies.txt")
+    assert (cache_dir / "ytdlp-cookies.txt").exists()
+
+
+

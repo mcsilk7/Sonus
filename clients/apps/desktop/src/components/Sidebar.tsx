@@ -120,7 +120,7 @@ export function Sidebar({
     <aside className="sidebar">
       <div className="sidebar-brand">
         <img
-          src="./icon.svg"
+          src="./logo-dark.svg"
           alt="Sonus"
           style={{ width: 28, height: 28, borderRadius: 8, display: 'block' }}
         />

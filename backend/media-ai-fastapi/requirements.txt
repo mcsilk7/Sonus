@@ -4,6 +4,7 @@ pydantic>=2.10.0,<3.0.0
 pydantic-settings>=2.7.0,<3.0.0
 httpx>=0.28.0,<1.0.0
 yt-dlp>=2025.1.15
+bgutil-ytdlp-pot-provider>=0.7.0
 ytmusicapi>=1.9.0
 boto3>=1.36.0,<2.0.0
 redis>=5.2.0,<6.0.0

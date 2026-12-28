@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     lru_cleaner_interval_seconds: int = 300  # Run LRU check every 5 minutes
     recommendation_discovery_timeout_seconds: float = 8.0
 
+    # yt-dlp anti-bot protection (optional — cookies, proxy, PO Token provider)
+    ytdlp_cookies_file: str = ""
+    ytdlp_proxy_url: str = ""
+    ytdlp_pot_provider_url: str = ""
+
     # Aggressive Redis TTLs for ytmusicapi metadata & explore (anti-rate-limit)
     cache_ttl_charts_seconds: int = 6 * 3600
     cache_ttl_moods_seconds: int = 6 * 3600

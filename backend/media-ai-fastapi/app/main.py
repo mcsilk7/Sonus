@@ -45,7 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
     )
 
-    youtube_adapter = YouTubeAdapter()
+    youtube_adapter = YouTubeAdapter(settings=settings)
     adapters = {
         SourceProvider.YOUTUBE: youtube_adapter,
         SourceProvider.SOUNDCLOUD: SoundCloudAdapter(),
