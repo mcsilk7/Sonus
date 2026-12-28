@@ -35,8 +35,12 @@
             "header": [],
             "url": {
               "raw": "{{mediaBaseUrl}}/health",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["health"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
             }
           }
         },
@@ -60,11 +64,23 @@
             "header": [],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/search?q=daft+punk&limit=1",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "search"],
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "daft punk" },
-                { "key": "limit", "value": "1" }
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
               ]
             }
           }
@@ -87,15 +103,30 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "wrong-key-123" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "wrong-key-123"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/search?q=daft+punk&limit=1",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "search"],
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "daft punk" },
-                { "key": "limit", "value": "1" }
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
               ]
             }
           }
@@ -136,18 +167,42 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/search?q=daft+punk+around+the+world&providers=YOUTUBE&providers=SOUNDCLOUD&providers=LOCAL&limit=3",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "search"],
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "daft punk around the world" },
-                { "key": "providers", "value": "YOUTUBE" },
-                { "key": "providers", "value": "SOUNDCLOUD" },
-                { "key": "providers", "value": "LOCAL" },
-                { "key": "limit", "value": "3" }
+                {
+                  "key": "q",
+                  "value": "daft punk around the world"
+                },
+                {
+                  "key": "providers",
+                  "value": "YOUTUBE"
+                },
+                {
+                  "key": "providers",
+                  "value": "SOUNDCLOUD"
+                },
+                {
+                  "key": "providers",
+                  "value": "LOCAL"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
               ]
             }
           }
@@ -174,16 +229,34 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/search?q=daft+punk&providers=YOUTUBE&limit=3",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "search"],
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "daft punk" },
-                { "key": "providers", "value": "YOUTUBE" },
-                { "key": "limit", "value": "3" }
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "providers",
+                  "value": "YOUTUBE"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
               ]
             }
           }
@@ -210,16 +283,34 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/search?q=synthwave&providers=SOUNDCLOUD&limit=3",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "search"],
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "synthwave" },
-                { "key": "providers", "value": "SOUNDCLOUD" },
-                { "key": "limit", "value": "3" }
+                {
+                  "key": "q",
+                  "value": "synthwave"
+                },
+                {
+                  "key": "providers",
+                  "value": "SOUNDCLOUD"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
               ]
             }
           }
@@ -246,16 +337,34 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/search?q=a&providers=LOCAL&limit=5",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "search"],
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "a" },
-                { "key": "providers", "value": "LOCAL" },
-                { "key": "limit", "value": "5" }
+                {
+                  "key": "q",
+                  "value": "a"
+                },
+                {
+                  "key": "providers",
+                  "value": "LOCAL"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
               ]
             }
           }
@@ -288,12 +397,23 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/media/{{searchTrackId}}/cache",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "media", "{{searchTrackId}}", "cache"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "media",
+                "{{searchTrackId}}",
+                "cache"
+              ]
             }
           }
         },
@@ -318,13 +438,27 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" },
-              { "key": "Range", "value": "bytes=0-65535" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              },
+              {
+                "key": "Range",
+                "value": "bytes=0-65535"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/media/{{searchTrackId}}/stream",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "media", "{{searchTrackId}}", "stream"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "media",
+                "{{searchTrackId}}",
+                "stream"
+              ]
             }
           }
         },
@@ -354,12 +488,23 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/media/{{searchTrackId}}/presign",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "media", "{{searchTrackId}}", "presign"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "media",
+                "{{searchTrackId}}",
+                "presign"
+              ]
             }
           }
         },
@@ -381,12 +526,23 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/v1/media/00000000-0000-0000-0000-000000000000/presign",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "v1", "media", "00000000-0000-0000-0000-000000000000", "presign"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "v1",
+                "media",
+                "00000000-0000-0000-0000-000000000000",
+                "presign"
+              ]
             }
           }
         }
@@ -425,15 +581,30 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
             ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/recommendations/home?user_id={{userId}}&limit=15",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "recommendations", "home"],
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "recommendations",
+                "home"
+              ],
               "query": [
-                { "key": "user_id", "value": "{{userId}}" },
-                { "key": "limit", "value": "15" }
+                {
+                  "key": "user_id",
+                  "value": "{{userId}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "15"
+                }
               ]
             }
           }
@@ -467,8 +638,14 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" },
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -476,8 +653,14 @@
             },
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/recommendations/autoplay",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "recommendations", "autoplay"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "recommendations",
+                "autoplay"
+              ]
             }
           }
         },
@@ -501,11 +684,23 @@
             "header": [],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/recommendations/home?user_id={{userId}}&limit=5",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "recommendations", "home"],
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "recommendations",
+                "home"
+              ],
               "query": [
-                { "key": "user_id", "value": "{{userId}}" },
-                { "key": "limit", "value": "5" }
+                {
+                  "key": "user_id",
+                  "value": "{{userId}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
               ]
             }
           }
@@ -533,12 +728,28 @@
           ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
+            ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/search/suggestions?q=daft%20punk",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "search", "suggestions"],
-              "query": [{ "key": "q", "value": "daft punk" }]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "search",
+                "suggestions"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                }
+              ]
             }
           }
         },
@@ -564,12 +775,28 @@
           ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
+            ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/explore/charts?country=PL",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "explore", "charts"],
-              "query": [{ "key": "country", "value": "PL" }]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "explore",
+                "charts"
+              ],
+              "query": [
+                {
+                  "key": "country",
+                  "value": "PL"
+                }
+              ]
             }
           }
         },
@@ -593,11 +820,23 @@
           ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
+            ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/tracks/{{chartVideoId}}/lyrics",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "tracks", "{{chartVideoId}}", "lyrics"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "tracks",
+                "{{chartVideoId}}",
+                "lyrics"
+              ]
             }
           }
         },
@@ -614,6 +853,10 @@
                   "pm.test('Artist detail returned', function () {",
                   "    pm.expect(body.name).to.be.a('string').and.not.empty;",
                   "    if (body.albums && body.albums.length > 0) pm.environment.set('albumBrowseId', body.albums[0].browseId);",
+                  "});",
+                  "pm.test('Internal artist includes topTracks', function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.topTracks).to.be.an('array');",
                   "});"
                 ]
               }
@@ -621,11 +864,22 @@
           ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
+            ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/artists/{{artistBrowseId}}",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "artists", "{{artistBrowseId}}"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "artists",
+                "{{artistBrowseId}}"
+              ]
             }
           }
         },
@@ -647,11 +901,22 @@
           ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
+            ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/albums/{{albumBrowseId}}",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "albums", "{{albumBrowseId}}"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "albums",
+                "{{albumBrowseId}}"
+              ]
             }
           }
         },
@@ -675,11 +940,22 @@
           ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
+            ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/explore/moods",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "explore", "moods"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "explore",
+                "moods"
+              ]
             }
           }
         },
@@ -701,11 +977,23 @@
           ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
+            ],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/explore/moods/{{moodParams}}",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "explore", "moods", "{{moodParams}}"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "explore",
+                "moods",
+                "{{moodParams}}"
+              ]
             }
           }
         },
@@ -727,12 +1015,119 @@
             "header": [],
             "url": {
               "raw": "{{mediaBaseUrl}}/internal/explore/moods",
-              "host": ["{{mediaBaseUrl}}"],
-              "path": ["internal", "explore", "moods"]
+              "host": [
+                "{{mediaBaseUrl}}"
+              ],
+              "path": [
+                "internal",
+                "explore",
+                "moods"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Internal Explore Popular Playlists (PL)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Popular playlists returned in sections', function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.country).to.eql('PL');",
+                  "    pm.expect(data.sections).to.be.an('array').that.is.not.empty;",
+                  "    const firstPl = data.sections.flatMap(s => s.playlists || [])[0];",
+                  "    pm.expect(firstPl.playlistId).to.be.a('string').and.not.empty;",
+                  "    pm.collectionVariables.set('internalExplorePlaylistId', firstPl.playlistId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{fastApiUrl}}/internal/explore/popular-playlists?country=PL",
+              "host": [
+                "{{fastApiUrl}}"
+              ],
+              "path": [
+                "internal",
+                "explore",
+                "popular-playlists"
+              ],
+              "query": [
+                {
+                  "key": "country",
+                  "value": "PL"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Internal Explore Playlist Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Playlist detail has unified Sonus tracks', function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.playlistId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(data.trackCount).to.be.a('number');",
+                  "    pm.expect(data.tracks).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Internal-Api-Key",
+                "value": "{{internalApiKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{fastApiUrl}}/internal/explore/playlists/{{internalExplorePlaylistId}}?limit=20",
+              "host": [
+                "{{fastApiUrl}}"
+              ],
+              "path": [
+                "internal",
+                "explore",
+                "playlists",
+                "{{internalExplorePlaylistId}}"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
             }
           }
         }
       ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "internalExplorePlaylistId",
+      "value": ""
     }
   ]
 }

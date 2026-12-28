@@ -141,7 +141,9 @@ public class RecommendationService {
                             item.sourceUrl(),
                             item.cached(),
                             isLiked,
-                            Instant.now()
+                            Instant.now(),
+                            null,
+                            null
                     );
             enriched.add(new RecommendedTrackResponse(
                     trackResponse,

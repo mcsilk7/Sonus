@@ -8,5 +8,6 @@ public record FastApiExplorePlaylistDetailResponseDto(
         String description,
         String author,
         String coverUrl,
+        int trackCount,
         List<FastApiSearchTrackDto> tracks
 ) {}

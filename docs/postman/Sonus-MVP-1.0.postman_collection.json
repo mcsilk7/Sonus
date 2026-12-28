@@ -39,13 +39,20 @@
             }
           ],
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/actuator/health",
-              "host": ["{{baseUrl}}"],
-              "path": ["actuator", "health"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
             }
           }
         },
@@ -65,13 +72,20 @@
             }
           ],
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/actuator/info",
-              "host": ["{{baseUrl}}"],
-              "path": ["actuator", "info"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "info"
+              ]
             }
           }
         }
@@ -121,10 +135,15 @@
             }
           ],
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -132,8 +151,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/register",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "register"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
             }
           }
         },
@@ -160,10 +186,15 @@
             }
           ],
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -171,8 +202,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/login",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "login"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
             }
           }
         },
@@ -199,10 +237,15 @@
             }
           ],
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -210,8 +253,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/refresh",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "refresh"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
             }
           }
         },
@@ -240,8 +290,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/me",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "me"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
             }
           }
         },
@@ -261,13 +318,22 @@
             }
           ],
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/me",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "me"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
             }
           }
         }
@@ -301,7 +367,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -309,8 +378,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks"
+              ]
             }
           }
         },
@@ -338,7 +413,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -346,8 +424,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks"
+              ]
             }
           }
         },
@@ -376,11 +460,23 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks?page=0&size=20",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks"
+              ],
               "query": [
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "20" }
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
               ]
             }
           }
@@ -410,12 +506,27 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks?q=Around&page=0&size=10",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks"
+              ],
               "query": [
-                { "key": "q", "value": "Around" },
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "10" }
+                {
+                  "key": "q",
+                  "value": "Around"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
               ]
             }
           }
@@ -444,8 +555,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks/{{trackId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks", "{{trackId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks",
+                "{{trackId}}"
+              ]
             }
           }
         }
@@ -488,12 +606,27 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/search?q=daft punk around the world&providers=YOUTUBE,SOUNDCLOUD,LOCAL&limit=3",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "search"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "daft punk around the world" },
-                { "key": "providers", "value": "YOUTUBE,SOUNDCLOUD,LOCAL" },
-                { "key": "limit", "value": "3" }
+                {
+                  "key": "q",
+                  "value": "daft punk around the world"
+                },
+                {
+                  "key": "providers",
+                  "value": "YOUTUBE,SOUNDCLOUD,LOCAL"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
               ]
             }
           }
@@ -522,12 +655,27 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/search?q=daft punk&providers=YOUTUBE&limit=3",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "search"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "daft punk" },
-                { "key": "providers", "value": "YOUTUBE" },
-                { "key": "limit", "value": "3" }
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "providers",
+                  "value": "YOUTUBE"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
               ]
             }
           }
@@ -556,12 +704,27 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/search?q=synthwave&providers=SOUNDCLOUD&limit=3",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "search"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "synthwave" },
-                { "key": "providers", "value": "SOUNDCLOUD" },
-                { "key": "limit", "value": "3" }
+                {
+                  "key": "q",
+                  "value": "synthwave"
+                },
+                {
+                  "key": "providers",
+                  "value": "SOUNDCLOUD"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
               ]
             }
           }
@@ -590,12 +753,27 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/search?q=a&providers=LOCAL&limit=5",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "search"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "search"
+              ],
               "query": [
-                { "key": "q", "value": "a" },
-                { "key": "providers", "value": "LOCAL" },
-                { "key": "limit", "value": "5" }
+                {
+                  "key": "q",
+                  "value": "a"
+                },
+                {
+                  "key": "providers",
+                  "value": "LOCAL"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
               ]
             }
           }
@@ -633,8 +811,16 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks/{{searchTrackId}}/playback",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks", "{{searchTrackId}}", "playback"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks",
+                "{{searchTrackId}}",
+                "playback"
+              ]
             }
           }
         },
@@ -659,12 +845,23 @@
           "request": {
             "method": "GET",
             "header": [
-              { "key": "Range", "value": "bytes=0-65535" }
+              {
+                "key": "Range",
+                "value": "bytes=0-65535"
+              }
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks/{{searchTrackId}}/stream",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks", "{{searchTrackId}}", "stream"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks",
+                "{{searchTrackId}}",
+                "stream"
+              ]
             }
           }
         },
@@ -693,8 +890,16 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks/{{searchTrackId}}/playback",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks", "{{searchTrackId}}", "playback"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks",
+                "{{searchTrackId}}",
+                "playback"
+              ]
             }
           }
         }
@@ -728,8 +933,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/likes/{{trackId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "likes", "{{trackId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "likes",
+                "{{trackId}}"
+              ]
             }
           }
         },
@@ -756,8 +968,16 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/likes/{{trackId}}/status",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "likes", "{{trackId}}", "status"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "likes",
+                "{{trackId}}",
+                "status"
+              ]
             }
           }
         },
@@ -786,11 +1006,23 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/likes?page=0&size=20",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "likes"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "likes"
+              ],
               "query": [
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "20" }
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
               ]
             }
           }
@@ -815,8 +1047,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/likes/{{trackId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "likes", "{{trackId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "likes",
+                "{{trackId}}"
+              ]
             }
           }
         },
@@ -843,8 +1082,16 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/likes/{{trackId}}/status",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "likes", "{{trackId}}", "status"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "likes",
+                "{{trackId}}",
+                "status"
+              ]
             }
           }
         }
@@ -878,7 +1125,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -886,8 +1136,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/playlists",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "playlists"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists"
+              ]
             }
           }
         },
@@ -915,8 +1171,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/playlists",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "playlists"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists"
+              ]
             }
           }
         },
@@ -943,7 +1205,10 @@
           "request": {
             "method": "PATCH",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -951,8 +1216,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "playlists", "{{playlistId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{playlistId}}"
+              ]
             }
           }
         },
@@ -980,7 +1252,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -988,8 +1263,16 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}/tracks",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "playlists", "{{playlistId}}", "tracks"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{playlistId}}",
+                "tracks"
+              ]
             }
           }
         },
@@ -1016,7 +1299,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1024,8 +1310,16 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}/tracks",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "playlists", "{{playlistId}}", "tracks"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{playlistId}}",
+                "tracks"
+              ]
             }
           }
         },
@@ -1055,8 +1349,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "playlists", "{{playlistId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{playlistId}}"
+              ]
             }
           }
         },
@@ -1085,7 +1386,10 @@
           "request": {
             "method": "PUT",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1093,8 +1397,17 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}/tracks/reorder",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "playlists", "{{playlistId}}", "tracks", "reorder"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{playlistId}}",
+                "tracks",
+                "reorder"
+              ]
             }
           }
         },
@@ -1124,8 +1437,17 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}/tracks/{{trackId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "playlists", "{{playlistId}}", "tracks", "{{trackId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{playlistId}}",
+                "tracks",
+                "{{trackId}}"
+              ]
             }
           }
         },
@@ -1149,8 +1471,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/playlists/{{playlistId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "playlists", "{{playlistId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{playlistId}}"
+              ]
             }
           }
         }
@@ -1183,7 +1512,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1191,8 +1523,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/history",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "history"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "history"
+              ]
             }
           }
         },
@@ -1219,7 +1557,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1227,8 +1568,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/history",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "history"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "history"
+              ]
             }
           }
         },
@@ -1250,7 +1597,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1258,8 +1608,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/history",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "history"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "history"
+              ]
             }
           }
         },
@@ -1288,11 +1644,23 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/history?page=0&size=20",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "history"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "history"
+              ],
               "query": [
-                { "key": "page", "value": "0" },
-                { "key": "size", "value": "20" }
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
               ]
             }
           }
@@ -1339,10 +1707,20 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/recommendations/home?limit=15",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "recommendations", "home"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recommendations",
+                "home"
+              ],
               "query": [
-                { "key": "limit", "value": "15" }
+                {
+                  "key": "limit",
+                  "value": "15"
+                }
               ]
             }
           }
@@ -1377,7 +1755,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1385,8 +1766,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/recommendations/autoplay",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "recommendations", "autoplay"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recommendations",
+                "autoplay"
+              ]
             }
           }
         },
@@ -1408,7 +1796,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1416,8 +1807,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/recommendations/autoplay",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "recommendations", "autoplay"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "recommendations",
+                "autoplay"
+              ]
             }
           }
         }
@@ -1455,8 +1853,16 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks/{{trackId}}/download",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks", "{{trackId}}", "download"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks",
+                "{{trackId}}",
+                "download"
+              ]
             }
           }
         },
@@ -1480,8 +1886,16 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks/00000000-0000-0000-0000-000000000000/download",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks", "00000000-0000-0000-0000-000000000000", "download"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks",
+                "00000000-0000-0000-0000-000000000000",
+                "download"
+              ]
             }
           }
         },
@@ -1523,7 +1937,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1531,8 +1948,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/history/sync",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "history", "sync"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "history",
+                "sync"
+              ]
             }
           }
         },
@@ -1554,7 +1978,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1562,8 +1989,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/history/sync",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "history", "sync"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "history",
+                "sync"
+              ]
             }
           }
         }
@@ -1597,9 +2031,21 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/search/suggestions?q=daft%20punk",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "search", "suggestions"],
-              "query": [{ "key": "q", "value": "daft punk" }]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "search",
+                "suggestions"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                }
+              ]
             }
           }
         },
@@ -1637,9 +2083,21 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/explore/charts?country=PL",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "explore", "charts"],
-              "query": [{ "key": "country", "value": "PL" }]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "explore",
+                "charts"
+              ],
+              "query": [
+                {
+                  "key": "country",
+                  "value": "PL"
+                }
+              ]
             }
           }
         },
@@ -1669,8 +2127,16 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tracks/{{chartTrackId}}/lyrics",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tracks", "{{chartTrackId}}", "lyrics"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tracks",
+                "{{chartTrackId}}",
+                "lyrics"
+              ]
             }
           }
         },
@@ -1705,8 +2171,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/artists/{{artistBrowseId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "artists", "{{artistBrowseId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "artists",
+                "{{artistBrowseId}}"
+              ]
             }
           }
         },
@@ -1739,8 +2212,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/albums/{{albumBrowseId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "albums", "{{albumBrowseId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "albums",
+                "{{albumBrowseId}}"
+              ]
             }
           }
         },
@@ -1771,8 +2251,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/explore/moods",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "explore", "moods"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "explore",
+                "moods"
+              ]
             }
           }
         },
@@ -1803,8 +2290,16 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/explore/moods/{{moodParams}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "explore", "moods", "{{moodParams}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "explore",
+                "moods",
+                "{{moodParams}}"
+              ]
             }
           }
         },
@@ -1833,13 +2328,218 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/explore/playlists/{{explorePlaylistId}}?limit=25",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "explore", "playlists", "{{explorePlaylistId}}"],
-              "query": [{ "key": "limit", "value": "25" }]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "explore",
+                "playlists",
+                "{{explorePlaylistId}}"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "25"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Explore Popular Playlists (PL)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Popular playlists sections returned', function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.country).to.eql('PL');",
+                  "    pm.expect(data.sections).to.be.an('array').that.is.not.empty;",
+                  "    const firstPlaylist = data.sections.flatMap(s => s.playlists || [])[0];",
+                  "    pm.expect(firstPlaylist).to.be.an('object');",
+                  "    pm.expect(firstPlaylist.playlistId).to.be.a('string').and.not.empty;",
+                  "    pm.collectionVariables.set('explorePlaylistId', firstPlaylist.playlistId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/explore/popular-playlists?country=PL",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "explore",
+                "popular-playlists"
+              ],
+              "query": [
+                {
+                  "key": "country",
+                  "value": "PL"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Explore Playlist Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Explore playlist tracks enriched with sonusId & isLiked', function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.playlistId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(data.title).to.be.a('string').and.not.empty;",
+                  "    pm.expect(data.trackCount).to.be.a('number');",
+                  "    pm.expect(data.tracks).to.be.an('array');",
+                  "    if (data.tracks.length > 0) {",
+                  "        pm.expect(data.tracks[0].sonusId).to.be.a('string').and.not.empty;",
+                  "        pm.expect(data.tracks[0].isLiked).to.be.a('boolean');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/explore/playlists/{{explorePlaylistId}}?limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "explore",
+                "playlists",
+                "{{explorePlaylistId}}"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Save Explore Playlist to Library",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Saved playlist contains persisted tracks', function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.id).to.be.a('string').and.not.empty;",
+                  "    pm.expect(data.name).to.be.a('string').and.not.empty;",
+                  "    pm.expect(data.tracks).to.be.an('array');",
+                  "    pm.collectionVariables.set('savedExplorePlaylistId', data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isPublic\": false,\n  \"limit\": 15\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/explore/playlists/{{explorePlaylistId}}/save",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "explore",
+                "playlists",
+                "{{explorePlaylistId}}",
+                "save"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cleanup Saved Explore Playlist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 204 No Content', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/playlists/{{savedExplorePlaylistId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "playlists",
+                "{{savedExplorePlaylistId}}"
+              ]
             }
           }
         }
       ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "explorePlaylistId",
+      "value": ""
+    },
+    {
+      "key": "savedExplorePlaylistId",
+      "value": ""
     }
   ]
 }

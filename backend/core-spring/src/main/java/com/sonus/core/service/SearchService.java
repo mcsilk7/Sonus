@@ -55,6 +55,7 @@ public class SearchService {
         FastApiSearchResponseDto upstream = mediaEngineClient.search(trimmedQuery, targetProviders, boundedLimit);
 
         List<Track> unifiedTracks = new ArrayList<>();
+        List<FastApiSearchTrackDto> matchedDtos = new ArrayList<>();
         Set<String> seenKeys = new LinkedHashSet<>();
 
         if (upstream.results() != null) {
@@ -69,6 +70,7 @@ public class SearchService {
                 Track persisted = resolveOrCreateTrack(dto);
                 if (persisted != null) {
                     unifiedTracks.add(persisted);
+                    matchedDtos.add(dto);
                 }
             }
         }
@@ -78,9 +80,17 @@ public class SearchService {
                 ? Collections.emptySet()
                 : likedTrackRepository.findLikedTrackIds(userId, trackIds);
 
-        List<TrackResponse> responses = unifiedTracks.stream()
-                .map(track -> TrackResponse.from(track, likedIds.contains(track.getId())))
-                .toList();
+        List<TrackResponse> responses = new ArrayList<>(unifiedTracks.size());
+        for (int i = 0; i < unifiedTracks.size(); i++) {
+            Track track = unifiedTracks.get(i);
+            FastApiSearchTrackDto dto = matchedDtos.get(i);
+            responses.add(TrackResponse.from(
+                    track,
+                    likedIds.contains(track.getId()),
+                    dto.artistBrowseId(),
+                    dto.albumBrowseId()
+            ));
+        }
 
         Map<String, String> providerErrors = upstream.providerErrors() != null
                 ? upstream.providerErrors()

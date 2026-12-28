@@ -10,6 +10,7 @@ import com.sonus.core.client.dto.FastApiHomeRecommendationsResponseDto;
 import com.sonus.core.client.dto.FastApiLyricsResponseDto;
 import com.sonus.core.client.dto.FastApiMoodCategoriesResponseDto;
 import com.sonus.core.client.dto.FastApiMoodPlaylistsResponseDto;
+import com.sonus.core.client.dto.FastApiPopularPlaylistsResponseDto;
 import com.sonus.core.client.dto.FastApiPresignResponseDto;
 import com.sonus.core.client.dto.FastApiSearchResponseDto;
 import com.sonus.core.client.dto.FastApiSearchSuggestionsResponseDto;
@@ -374,6 +375,29 @@ public class MediaEngineClient {
             );
         } catch (RestClientException ex) {
             throw new UpstreamServiceException("Media engine mood playlists service is unreachable", ex);
+        }
+    }
+
+    public FastApiPopularPlaylistsResponseDto getPopularPlaylists(String country) {
+        try {
+            FastApiPopularPlaylistsResponseDto response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/internal/explore/popular-playlists")
+                            .queryParam("country", country)
+                            .build())
+                    .retrieve()
+                    .body(FastApiPopularPlaylistsResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty popular playlists response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw new UpstreamServiceException(
+                    "Media engine popular playlists failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine popular playlists service is unreachable", ex);
         }
     }
 

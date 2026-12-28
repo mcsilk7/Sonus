@@ -9,6 +9,7 @@ public record FastApiArtistDetailResponseDto(
         String subscribers,
         String bannerUrl,
         String thumbnailUrl,
+        List<FastApiSearchTrackDto> topTracks,
         List<FastApiSearchTrackDto> topSongs,
         List<ArtistAlbumDto> albums,
         List<ArtistAlbumDto> singles,

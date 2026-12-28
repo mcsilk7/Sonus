@@ -8,5 +8,6 @@ public record ExplorePlaylistDetailResponse(
         String description,
         String author,
         String coverUrl,
+        int trackCount,
         List<EnrichedTrackItem> tracks
 ) {}

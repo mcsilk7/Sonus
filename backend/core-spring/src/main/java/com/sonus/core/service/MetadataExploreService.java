@@ -8,9 +8,13 @@ import com.sonus.core.client.dto.FastApiExplorePlaylistDetailResponseDto;
 import com.sonus.core.client.dto.FastApiLyricsResponseDto;
 import com.sonus.core.client.dto.FastApiMoodCategoriesResponseDto;
 import com.sonus.core.client.dto.FastApiMoodPlaylistsResponseDto;
+import com.sonus.core.client.dto.FastApiPopularPlaylistsResponseDto;
 import com.sonus.core.client.dto.FastApiSearchSuggestionsResponseDto;
 import com.sonus.core.client.dto.FastApiSearchTrackDto;
+import com.sonus.core.domain.entity.Playlist;
+import com.sonus.core.domain.entity.PlaylistTrack;
 import com.sonus.core.domain.entity.Track;
+import com.sonus.core.domain.entity.User;
 import com.sonus.core.domain.enums.SourceProvider;
 import com.sonus.core.dto.explore.AlbumDetailResponse;
 import com.sonus.core.dto.explore.ArtistDetailResponse;
@@ -20,12 +24,19 @@ import com.sonus.core.dto.explore.ExplorePlaylistDetailResponse;
 import com.sonus.core.dto.explore.LyricsResponse;
 import com.sonus.core.dto.explore.MoodCategoriesResponse;
 import com.sonus.core.dto.explore.MoodPlaylistsResponse;
+import com.sonus.core.dto.explore.PopularPlaylistsResponse;
+import com.sonus.core.dto.explore.SaveExplorePlaylistRequest;
 import com.sonus.core.dto.explore.SearchSuggestionsResponse;
+import com.sonus.core.dto.playlist.PlaylistDetailResponse;
+import com.sonus.core.dto.playlist.PlaylistTrackItemResponse;
 import com.sonus.core.dto.track.TrackResponse;
 import com.sonus.core.exception.BadRequestException;
 import com.sonus.core.exception.ResourceNotFoundException;
 import com.sonus.core.repository.LikedTrackRepository;
+import com.sonus.core.repository.PlaylistRepository;
+import com.sonus.core.repository.PlaylistTrackRepository;
 import com.sonus.core.repository.TrackRepository;
+import com.sonus.core.repository.UserRepository;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -43,15 +54,24 @@ public class MetadataExploreService {
     private final MediaEngineClient mediaEngineClient;
     private final TrackRepository trackRepository;
     private final LikedTrackRepository likedTrackRepository;
+    private final UserRepository userRepository;
+    private final PlaylistRepository playlistRepository;
+    private final PlaylistTrackRepository playlistTrackRepository;
 
     public MetadataExploreService(
             MediaEngineClient mediaEngineClient,
             TrackRepository trackRepository,
-            LikedTrackRepository likedTrackRepository
+            LikedTrackRepository likedTrackRepository,
+            UserRepository userRepository,
+            PlaylistRepository playlistRepository,
+            PlaylistTrackRepository playlistTrackRepository
     ) {
         this.mediaEngineClient = mediaEngineClient;
         this.trackRepository = trackRepository;
         this.likedTrackRepository = likedTrackRepository;
+        this.userRepository = userRepository;
+        this.playlistRepository = playlistRepository;
+        this.playlistTrackRepository = playlistTrackRepository;
     }
 
     @Transactional(readOnly = true)
@@ -107,9 +127,13 @@ public class MetadataExploreService {
         }
         FastApiArtistDetailResponseDto upstream = mediaEngineClient.getArtist(browseId.trim());
 
+        List<FastApiSearchTrackDto> rawTopTracks = upstream.topTracks() != null && !upstream.topTracks().isEmpty()
+                ? upstream.topTracks()
+                : (upstream.topSongs() != null ? upstream.topSongs() : List.of());
+
         List<EnrichedTrackItem> topSongs = enrichTrackList(
                 userId,
-                upstream.topSongs() != null ? upstream.topSongs() : List.of(),
+                rawTopTracks,
                 Collections.emptyMap()
         );
 
@@ -144,6 +168,7 @@ public class MetadataExploreService {
                 upstream.subscribers(),
                 upstream.bannerUrl(),
                 upstream.thumbnailUrl(),
+                topSongs,
                 topSongs,
                 albums,
                 singles,
@@ -260,6 +285,37 @@ public class MetadataExploreService {
         );
     }
 
+    public PopularPlaylistsResponse getPopularPlaylists(String country) {
+        String code = (country == null || country.isBlank()) ? "PL" : country.trim().toUpperCase();
+        FastApiPopularPlaylistsResponseDto upstream = mediaEngineClient.getPopularPlaylists(code);
+        List<PopularPlaylistsResponse.PopularPlaylistSection> sections = upstream.sections() == null
+                ? List.of()
+                : upstream.sections().stream()
+                .map(sec -> new PopularPlaylistsResponse.PopularPlaylistSection(
+                        sec.id(),
+                        sec.title(),
+                        sec.subtitle(),
+                        sec.playlists() == null
+                                ? List.of()
+                                : sec.playlists().stream()
+                                .map(pl -> new PopularPlaylistsResponse.PopularPlaylistItem(
+                                        pl.playlistId(),
+                                        pl.title(),
+                                        pl.description(),
+                                        pl.author(),
+                                        pl.thumbnailUrl(),
+                                        pl.trackCount(),
+                                        pl.badge()
+                                ))
+                                .toList()
+                ))
+                .toList();
+        return new PopularPlaylistsResponse(
+                upstream.country() != null ? upstream.country() : code,
+                sections
+        );
+    }
+
     @Transactional
     public ExplorePlaylistDetailResponse getExplorePlaylist(UUID userId, String playlistId, int limit) {
         if (playlistId == null || playlistId.isBlank()) {
@@ -275,14 +331,161 @@ public class MetadataExploreService {
                 Collections.emptyMap()
         );
 
+        int count = upstream.trackCount() > 0 ? upstream.trackCount() : tracks.size();
         return new ExplorePlaylistDetailResponse(
                 upstream.playlistId(),
                 upstream.title(),
                 upstream.description(),
                 upstream.author(),
                 upstream.coverUrl(),
+                count,
                 tracks
         );
+    }
+
+    @Transactional
+    public PlaylistDetailResponse saveExplorePlaylist(
+            UUID userId,
+            String playlistId,
+            SaveExplorePlaylistRequest request
+    ) {
+        if (playlistId == null || playlistId.isBlank()) {
+            throw new BadRequestException("playlistId must not be blank");
+        }
+        User owner = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        int limit = (request != null && request.limit() != null)
+                ? Math.min(Math.max(1, request.limit()), 100)
+                : 50;
+
+        FastApiExplorePlaylistDetailResponseDto upstream =
+                mediaEngineClient.getExplorePlaylist(playlistId.trim(), limit);
+
+        List<FastApiSearchTrackDto> incoming = upstream.tracks() != null ? upstream.tracks() : List.of();
+        List<Track> resolvedTracks = batchResolveAndPersistTracks(incoming);
+
+        String playlistName = (request != null && request.name() != null && !request.name().isBlank())
+                ? request.name().trim()
+                : (upstream.title() != null && !upstream.title().isBlank()
+                        ? upstream.title().trim()
+                        : "Zapisana playlista");
+        if (playlistName.length() > 200) {
+            playlistName = playlistName.substring(0, 200);
+        }
+
+        String playlistDesc = (request != null && request.description() != null && !request.description().isBlank())
+                ? request.description().trim()
+                : (upstream.description() != null && !upstream.description().isBlank()
+                        ? upstream.description().trim()
+                        : (upstream.author() != null && !upstream.author().isBlank()
+                                ? "Zapisano z Odkrywaj · " + upstream.author().trim()
+                                : "Zapisano z Odkrywaj"));
+
+        String coverUrl = (upstream.coverUrl() != null && !upstream.coverUrl().isBlank())
+                ? upstream.coverUrl().trim()
+                : resolvedTracks.stream()
+                        .map(Track::getCoverUrl)
+                        .filter(url -> url != null && !url.isBlank())
+                        .findFirst()
+                        .orElse(null);
+
+        boolean isPublic = request != null && Boolean.TRUE.equals(request.isPublic());
+
+        Playlist playlist = playlistRepository.save(new Playlist(
+                owner,
+                playlistName,
+                playlistDesc,
+                coverUrl,
+                isPublic
+        ));
+
+        List<PlaylistTrack> playlistTracks = new ArrayList<>(resolvedTracks.size());
+        for (int i = 0; i < resolvedTracks.size(); i++) {
+            playlistTracks.add(new PlaylistTrack(playlist, resolvedTracks.get(i), i));
+        }
+        List<PlaylistTrack> savedItems = playlistTracks.isEmpty()
+                ? List.of()
+                : playlistTrackRepository.saveAll(playlistTracks);
+
+        List<UUID> trackIds = resolvedTracks.stream().map(Track::getId).toList();
+        Set<UUID> likedIds = trackIds.isEmpty()
+                ? Collections.emptySet()
+                : likedTrackRepository.findLikedTrackIds(userId, trackIds);
+
+        List<PlaylistTrackItemResponse> itemResponses = savedItems.stream()
+                .map(pt -> new PlaylistTrackItemResponse(
+                        pt.getPosition(),
+                        pt.getAddedAt(),
+                        TrackResponse.from(pt.getTrack(), likedIds.contains(pt.getTrack().getId()))
+                ))
+                .toList();
+
+        return PlaylistDetailResponse.from(playlist, itemResponses);
+    }
+
+    /**
+     * Batch-resolves or persists YouTube tracks in two queries max (1 SELECT IN + 1 batch INSERT)
+     * preserving incoming deduplicated order.
+     */
+    private List<Track> batchResolveAndPersistTracks(List<FastApiSearchTrackDto> incoming) {
+        if (incoming == null || incoming.isEmpty()) {
+            return List.of();
+        }
+        Map<String, FastApiSearchTrackDto> deduped = new LinkedHashMap<>();
+        for (FastApiSearchTrackDto dto : incoming) {
+            if (dto == null || dto.externalId() == null || dto.externalId().isBlank()) {
+                continue;
+            }
+            deduped.putIfAbsent(dto.externalId().trim(), dto);
+        }
+        if (deduped.isEmpty()) {
+            return List.of();
+        }
+
+        List<String> externalIds = new ArrayList<>(deduped.keySet());
+        List<Track> existingList =
+                trackRepository.findBySourceProviderAndExternalIdIn(SourceProvider.YOUTUBE, externalIds);
+        Map<String, Track> tracksByExternalId = new HashMap<>();
+        for (Track track : existingList) {
+            tracksByExternalId.put(track.getExternalId(), track);
+        }
+
+        List<Track> toCreate = new ArrayList<>();
+        for (Map.Entry<String, FastApiSearchTrackDto> entry : deduped.entrySet()) {
+            String extId = entry.getKey();
+            FastApiSearchTrackDto dto = entry.getValue();
+            if (!tracksByExternalId.containsKey(extId)) {
+                toCreate.add(new Track(
+                        dto.sourceProvider() != null ? dto.sourceProvider() : SourceProvider.YOUTUBE,
+                        extId,
+                        dto.title() != null && !dto.title().isBlank() ? dto.title().trim() : "Untitled",
+                        dto.artist() != null && !dto.artist().isBlank() ? dto.artist().trim() : "Unknown Artist",
+                        dto.album() != null && !dto.album().isBlank() ? dto.album().trim() : null,
+                        dto.durationMs() != null ? dto.durationMs() : 0,
+                        dto.coverUrl() != null && !dto.coverUrl().isBlank() ? dto.coverUrl().trim() : null,
+                        dto.sourceUrl() != null && !dto.sourceUrl().isBlank()
+                                ? dto.sourceUrl().trim()
+                                : "https://www.youtube.com/watch?v=" + extId
+                ));
+            }
+        }
+
+        if (!toCreate.isEmpty()) {
+            List<Track> saved = trackRepository.saveAllAndFlush(toCreate);
+            for (Track track : saved) {
+                tracksByExternalId.put(track.getExternalId(), track);
+            }
+        }
+
+        List<Track> ordered = new ArrayList<>(deduped.size());
+        for (String extId : deduped.keySet()) {
+            Track t = tracksByExternalId.get(extId);
+            if (t != null) {
+                ordered.add(t);
+            }
+        }
+        return ordered;
     }
 
     /**
@@ -364,7 +567,7 @@ public class MetadataExploreService {
             boolean isLiked = likedIds.contains(track.getId());
             String[] rankTrend = rankTrendByExternalId.get(extId);
             results.add(new EnrichedTrackItem(
-                    TrackResponse.from(track, isLiked),
+                    TrackResponse.from(track, isLiked, dto.artistBrowseId(), dto.albumBrowseId()),
                     track.getId(),
                     isLiked,
                     dto.artistBrowseId(),

@@ -7,13 +7,20 @@ import com.sonus.core.dto.explore.ExplorePlaylistDetailResponse;
 import com.sonus.core.dto.explore.LyricsResponse;
 import com.sonus.core.dto.explore.MoodCategoriesResponse;
 import com.sonus.core.dto.explore.MoodPlaylistsResponse;
+import com.sonus.core.dto.explore.PopularPlaylistsResponse;
+import com.sonus.core.dto.explore.SaveExplorePlaylistRequest;
+import com.sonus.core.dto.playlist.PlaylistDetailResponse;
 import com.sonus.core.security.SonusUserDetails;
 import com.sonus.core.service.MetadataExploreService;
+import jakarta.validation.Valid;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -69,6 +76,13 @@ public class MetadataExploreController {
         return ResponseEntity.ok(metadataExploreService.getExploreMoodPlaylists(params));
     }
 
+    @GetMapping("/explore/popular-playlists")
+    public ResponseEntity<PopularPlaylistsResponse> getPopularPlaylists(
+            @RequestParam(name = "country", defaultValue = "PL") String country
+    ) {
+        return ResponseEntity.ok(metadataExploreService.getPopularPlaylists(country));
+    }
+
     @GetMapping("/explore/playlists/{playlistId}")
     public ResponseEntity<ExplorePlaylistDetailResponse> getExplorePlaylist(
             @AuthenticationPrincipal SonusUserDetails principal,
@@ -78,5 +92,19 @@ public class MetadataExploreController {
         return ResponseEntity.ok(
                 metadataExploreService.getExplorePlaylist(principal.getUserId(), playlistId, limit)
         );
+    }
+
+    @PostMapping("/explore/playlists/{playlistId}/save")
+    public ResponseEntity<PlaylistDetailResponse> saveExplorePlaylist(
+            @AuthenticationPrincipal SonusUserDetails principal,
+            @PathVariable String playlistId,
+            @Valid @RequestBody(required = false) SaveExplorePlaylistRequest request
+    ) {
+        PlaylistDetailResponse saved = metadataExploreService.saveExplorePlaylist(
+                principal.getUserId(),
+                playlistId,
+                request
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 }

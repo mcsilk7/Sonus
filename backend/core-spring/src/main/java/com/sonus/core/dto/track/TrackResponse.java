@@ -17,9 +17,20 @@ public record TrackResponse(
         String sourceUrl,
         boolean cached,
         boolean liked,
-        Instant createdAt
+        Instant createdAt,
+        String artistBrowseId,
+        String albumBrowseId
 ) {
     public static TrackResponse from(Track track, boolean liked) {
+        return from(track, liked, null, null);
+    }
+
+    public static TrackResponse from(
+            Track track,
+            boolean liked,
+            String artistBrowseId,
+            String albumBrowseId
+    ) {
         return new TrackResponse(
                 track.getId(),
                 track.getSourceProvider(),
@@ -32,7 +43,9 @@ public record TrackResponse(
                 track.getSourceUrl(),
                 track.isCached(),
                 liked,
-                track.getCreatedAt()
+                track.getCreatedAt(),
+                artistBrowseId,
+                albumBrowseId
         );
     }
 }
