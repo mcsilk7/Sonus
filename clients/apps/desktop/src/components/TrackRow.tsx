@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useOfflineStore, usePlayerStore } from '../lib/sonus';
+import { AddToPlaylistMenu } from './AddToPlaylistMenu';
 
 interface TrackRowProps {
   track: Track;
@@ -248,26 +249,12 @@ export function TrackRow({
           <ListPlus size={16} />
         </button>
 
-        {!isEffectiveOffline && playlists && playlists.length > 0 && onAddToPlaylist && (
-          <select
-            className="playlist-select"
-            aria-label="Dodaj do playlisty"
-            defaultValue=""
-            onChange={(e) => {
-              const pid = e.target.value;
-              if (pid) {
-                onAddToPlaylist(pid, track.id);
-                e.target.value = '';
-              }
-            }}
-          >
-            <option value="">+ Playlista</option>
-            {playlists.map((pl) => (
-              <option key={pl.id} value={pl.id}>
-                {pl.name}
-              </option>
-            ))}
-          </select>
+        {!isEffectiveOffline && onAddToPlaylist && (
+          <AddToPlaylistMenu
+            track={track}
+            playlists={playlists ?? []}
+            onAddToPlaylist={onAddToPlaylist}
+          />
         )}
 
         {!isEffectiveOffline && onRemoveFromPlaylist && (

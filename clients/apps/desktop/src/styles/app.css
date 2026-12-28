@@ -3047,6 +3047,240 @@ button:disabled {
   animation: sonus-pulse 1.4s ease-in-out infinite;
 }
 
+/* ============================================================================
+   Add To Playlist Popover (Desktop)
+   ============================================================================ */
+
+.playlist-popover {
+  position: fixed;
+  z-index: 120;
+  width: 272px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-pill);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.playlist-popover-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 14px 10px;
+  border-bottom: 1px solid var(--border-row);
+}
+
+.playlist-popover-heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.playlist-popover-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.playlist-popover-track {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.playlist-popover-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 12px 4px;
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+}
+
+.playlist-popover-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.playlist-popover-error {
+  margin: 8px 12px 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(229, 100, 90, 0.14);
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.playlist-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  max-height: 224px;
+  overflow-y: auto;
+}
+
+.playlist-popover-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.playlist-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: var(--radius-md);
+  text-align: left;
+  transition: background 0.12s;
+}
+
+.playlist-popover-item:hover {
+  background: var(--bg-elevated);
+}
+
+.playlist-popover-item.added {
+  background: rgba(107, 163, 107, 0.14);
+}
+
+.playlist-popover-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  background: var(--bg-control);
+  color: var(--text-dim);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.playlist-popover-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.playlist-popover-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.playlist-popover-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playlist-popover-count {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.playlist-popover-plus {
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.playlist-popover-item:hover .playlist-popover-plus {
+  color: var(--accent-soft);
+}
+
+.playlist-popover-check {
+  color: var(--success);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.playlist-popover-footer {
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border-row);
+}
+
+.playlist-popover-new-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--accent-surface);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-soft);
+  font-size: 12px;
+  font-weight: 600;
+  transition: filter 0.14s;
+}
+
+.playlist-popover-new-btn:hover {
+  filter: brightness(1.12);
+}
+
+.playlist-popover-create-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.playlist-popover-create-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-base);
+  border: 1px solid var(--border-pill);
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.playlist-popover-create-form input:focus {
+  border-color: var(--accent);
+}
+
+.playlist-popover-create-submit {
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: #14131a;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.playlist-popover-create-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+
 
 
 

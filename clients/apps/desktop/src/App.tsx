@@ -162,6 +162,16 @@ export function App() {
     }
   }, [isAuthenticated, isEffectiveOffline, loadPlaylists, loadLikedCount]);
 
+  useEffect(() => {
+    const onPlaylistsChanged = () => {
+      void loadPlaylists();
+    };
+    window.addEventListener('sonus:playlists-changed', onPlaylistsChanged);
+    return () => {
+      window.removeEventListener('sonus:playlists-changed', onPlaylistsChanged);
+    };
+  }, [loadPlaylists]);
+
   const handleToggleLike = useCallback(
     async (track: Track) => {
       const nextLiked = !track.liked;
