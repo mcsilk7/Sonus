@@ -4,11 +4,11 @@ import {
   BookmarkCheck,
   Disc3,
   Heart,
-  Music,
   Trash2,
   User as UserIcon,
 } from 'lucide-react';
 import { apiClient } from '../lib/sonus';
+import { PlaylistCoverCollage } from './PlaylistCoverCollage';
 import type { ActiveView } from './Sidebar';
 
 type LibraryTab = 'playlists' | 'artists' | 'albums';
@@ -131,7 +131,12 @@ export function LibraryView({
               onClick={() => onSelectView({ type: 'playlist', playlistId: pl.id })}
             >
               <div className="library-thumb">
-                {pl.coverUrl ? <img src={pl.coverUrl} alt={pl.name} /> : <Music size={18} />}
+                <PlaylistCoverCollage
+                  coverUrl={pl.coverUrl}
+                  coverUrls={pl.coverUrls}
+                  alt={pl.name}
+                  iconSize={18}
+                />
               </div>
               <div className="library-row-title">{pl.name}</div>
               <div className="library-row-type">Playlista</div>

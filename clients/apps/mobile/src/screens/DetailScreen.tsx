@@ -11,6 +11,7 @@ import {
 import { formatDurationMs, type PlaylistDetail, type Track } from '@sonus/shared';
 import { HeartIcon } from '../components/HeartIcon';
 import { PlayIcon, PlaylistAddIcon } from '../components/PlaybackIcons';
+import { PlaylistCoverCollage } from '../components/PlaylistCoverCollage';
 import { playQueueSmart, useMobileConnectStore } from '../connect/connectManager';
 import { useMobileOfflineStore, useMobilePlayerStore } from '../lib/sonus';
 import { colors } from '../theme';
@@ -60,13 +61,12 @@ export function DetailScreen({
   const isEffectiveOffline = !isOnline || manualOfflineMode;
   const currentTrack = connectMode === 'remote' ? remoteTrack : localCurrentTrack;
 
-  const firstLocalCover = collection.tracks
-    .map((t) => downloadedTracks[t.id]?.localCoverUri)
-    .find(Boolean);
+  const trackCoverUrls = collection.tracks.map(
+    (t) => downloadedTracks[t.id]?.localCoverUri ?? t.coverUrl
+  );
   const cover =
-    firstLocalCover ??
     collection.coverUrl ??
-    collection.tracks.find((t) => t.coverUrl)?.coverUrl ??
+    trackCoverUrls.find(Boolean) ??
     null;
 
   const downloadedCount = collection.tracks.filter((t) => Boolean(downloadedTracks[t.id])).length;
@@ -150,6 +150,12 @@ export function DetailScreen({
               >
                 {collection.kind === 'likes' ? (
                   <HeartIcon filled size={54} />
+                ) : collection.kind === 'playlist' || collection.kind === 'catalog' ? (
+                  <PlaylistCoverCollage
+                    coverUrl={collection.coverUrl}
+                    coverUrls={trackCoverUrls}
+                    glyphSize={48}
+                  />
                 ) : cover ? (
                   <Image source={{ uri: cover }} style={styles.coverImg} />
                 ) : (
@@ -236,6 +242,7 @@ export function DetailScreen({
           const isDownloaded = Boolean(downloadedTracks[item.id]);
           const task = downloadQueue[item.id];
           const isUnavailable = isEffectiveOffline && !isDownloaded;
+          const thumbUri = downloadedTracks[item.id]?.localCoverUri ?? item.coverUrl;
 
           return (
             <TouchableOpacity
@@ -243,9 +250,13 @@ export function DetailScreen({
               disabled={isUnavailable}
               onPress={() => void playQueueSmart(collection.tracks, index)}
             >
-              <Text style={[styles.trackNum, isCurrent && { color: colors.accent }]}>
-                {index + 1}
-              </Text>
+              <View style={styles.trackThumb}>
+                {thumbUri ? (
+                  <Image source={{ uri: thumbUri }} style={styles.trackThumbImg} />
+                ) : (
+                  <Text style={styles.trackThumbGlyph}>♫</Text>
+                )}
+              </View>
               <View style={styles.trackMeta}>
                 <Text
                   style={[styles.trackTitle, isCurrent && { color: colors.accent }]}
@@ -382,6 +393,17 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.borderRow,
   },
   trackRowDisabled: { opacity: 0.38 },
+  trackThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: colors.bgElevated,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  trackThumbImg: { width: '100%', height: '100%' },
+  trackThumbGlyph: { fontSize: 16, color: colors.textSubtle },
   trackNum: { width: 20, fontSize: 13, color: colors.textDim },
   trackMeta: { flex: 1 },
   trackTitle: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },

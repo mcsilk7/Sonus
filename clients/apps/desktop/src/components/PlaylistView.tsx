@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { PlaylistDetail, PlaylistSummary, Track } from '@sonus/shared';
-import { CheckCircle2, Download, Music, Play, Shuffle, Trash2 } from 'lucide-react';
+import { CheckCircle2, Download, Play, Shuffle, Trash2 } from 'lucide-react';
 import { apiClient, offlineStore, useOfflineStore, usePlayerStore } from '../lib/sonus';
+import { PlaylistCoverCollage } from './PlaylistCoverCollage';
 import { TrackRow } from './TrackRow';
 
 interface PlaylistViewProps {
@@ -143,17 +144,20 @@ export function PlaylistView({
     ? tracks.filter((t) => Boolean(downloadedTracks[t.id]))
     : tracks;
 
-  const firstLocalCover = tracks
-    .map((t) => downloadedTracks[t.id]?.localCoverUri)
-    .find(Boolean);
-  const coverUrl =
-    firstLocalCover ?? detail.coverUrl ?? tracks.find((t) => t.coverUrl)?.coverUrl;
+  const trackCoverUrls = tracks.map(
+    (t) => downloadedTracks[t.id]?.localCoverUri ?? t.coverUrl
+  );
 
   return (
     <>
       <div className="detail-hero">
         <div className="detail-cover">
-          {coverUrl ? <img src={coverUrl} alt={detail.name} /> : <Music size={44} />}
+          <PlaylistCoverCollage
+            coverUrl={detail.coverUrl}
+            coverUrls={trackCoverUrls}
+            alt={detail.name}
+            iconSize={44}
+          />
         </div>
         <div>
           <div className="detail-kicker">

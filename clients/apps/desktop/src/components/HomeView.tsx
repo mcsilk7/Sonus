@@ -9,6 +9,7 @@ import {
 } from '@sonus/shared';
 import { Heart, Music, Play, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { apiClient, usePlayerStore } from '../lib/sonus';
+import { PlaylistCoverCollage } from './PlaylistCoverCollage';
 import type { ActiveView } from './Sidebar';
 import { TrackRow } from './TrackRow';
 
@@ -171,7 +172,12 @@ export function HomeView({
               onClick={() => onSelectView({ type: 'playlist', playlistId: pl.id })}
             >
               <div className="media-card-cover">
-                {pl.coverUrl ? <img src={pl.coverUrl} alt={pl.name} /> : <Music size={32} />}
+                <PlaylistCoverCollage
+                  coverUrl={pl.coverUrl}
+                  coverUrls={pl.coverUrls}
+                  alt={pl.name}
+                  iconSize={32}
+                />
               </div>
               <div className="media-card-title">{pl.name}</div>
               <div className="media-card-sub">Playlista · {pl.trackCount}</div>

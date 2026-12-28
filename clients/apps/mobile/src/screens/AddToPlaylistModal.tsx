@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import type { PlaylistSummary, Track } from '@sonus/shared';
+import { PlaylistCoverCollage } from '../components/PlaylistCoverCollage';
 import { mobileApiClient } from '../lib/sonus';
 import { colors } from '../theme';
 
@@ -219,11 +220,11 @@ export function AddToPlaylistModal({
                     onPress={() => void handleSelectPlaylist(pl)}
                   >
                     <View style={styles.plThumb}>
-                      {pl.coverUrl ? (
-                        <Image source={{ uri: pl.coverUrl }} style={styles.fillImg} />
-                      ) : (
-                        <Text style={styles.glyph}>♫</Text>
-                      )}
+                      <PlaylistCoverCollage
+                        coverUrl={pl.coverUrl}
+                        coverUrls={pl.coverUrls}
+                        glyphSize={15}
+                      />
                     </View>
                     <View style={styles.plMeta}>
                       <Text style={styles.plName} numberOfLines={1}>

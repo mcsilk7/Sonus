@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { PlaylistSummary, Track } from '@sonus/shared';
-import { Check, FolderPlus, Music, Plus, Search, X } from 'lucide-react';
+import { Check, FolderPlus, Plus, Search, X } from 'lucide-react';
 import { apiClient } from '../lib/sonus';
+import { PlaylistCoverCollage } from './PlaylistCoverCollage';
 
 interface AddToPlaylistMenuProps {
   track: Track;
@@ -223,11 +224,12 @@ export function AddToPlaylistMenu({
                       onClick={() => void handleSelectPlaylist(pl.id)}
                     >
                       <div className="playlist-popover-thumb">
-                        {pl.coverUrl ? (
-                          <img src={pl.coverUrl} alt={pl.name} />
-                        ) : (
-                          <Music size={14} />
-                        )}
+                        <PlaylistCoverCollage
+                          coverUrl={pl.coverUrl}
+                          coverUrls={pl.coverUrls}
+                          alt={pl.name}
+                          iconSize={14}
+                        />
                       </div>
                       <div className="playlist-popover-meta">
                         <span className="playlist-popover-name">{pl.name}</span>

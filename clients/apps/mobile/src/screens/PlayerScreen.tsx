@@ -64,6 +64,7 @@ export function PlayerScreen({
   const localShuffle = useMobilePlayerStore((s) => s.shuffle);
   const localRepeatMode = useMobilePlayerStore((s) => s.repeatMode);
   const localAutoplayEnabled = useMobilePlayerStore((s) => s.autoplayEnabled);
+  const autoplayStartIndex = useMobilePlayerStore((s) => s.autoplayStartIndex);
   const isFetchingAutoplay = useMobilePlayerStore((s) => s.isFetchingAutoplay);
   const error = useMobilePlayerStore((s) => s.error);
 
@@ -448,30 +449,44 @@ export function PlayerScreen({
                 const isCurrent =
                   index === currentIndex || item.id === currentTrack.id;
                 return (
-                  <TouchableOpacity
-                    style={[styles.queueRow, isCurrent && styles.queueRowActive]}
-                    onPress={() => handleSelectQueueItem(item, index)}
-                  >
-                    <View style={styles.queueThumb}>
-                      {item.coverUrl ? (
-                        <Image source={{ uri: item.coverUrl }} style={styles.queueThumbImg} />
-                      ) : (
-                        <Text style={styles.smallGlyph}>♫</Text>
-                      )}
-                    </View>
-                    <View style={styles.queueMeta}>
+                  <View>
+                    {!isRemote &&
+                    autoplayStartIndex !== null &&
+                    index === autoplayStartIndex ? (
                       <Text
-                        style={[styles.queueTitle, isCurrent && { color: colors.accent }]}
-                        numberOfLines={1}
+                        style={[
+                          styles.queueHeading,
+                          { color: colors.accentSoftText, marginTop: 12, marginBottom: 4 },
+                        ]}
                       >
-                        {item.title}
+                        ✦ POLECANE PO KOŃCU PLAYLISTY
                       </Text>
-                      <Text style={styles.queueArtist} numberOfLines={1}>
-                        {item.artist}
-                      </Text>
-                    </View>
-                    <Text style={styles.queueDur}>{formatDurationMs(item.durationMs)}</Text>
-                  </TouchableOpacity>
+                    ) : null}
+                    <TouchableOpacity
+                      style={[styles.queueRow, isCurrent && styles.queueRowActive]}
+                      onPress={() => handleSelectQueueItem(item, index)}
+                    >
+                      <View style={styles.queueThumb}>
+                        {item.coverUrl ? (
+                          <Image source={{ uri: item.coverUrl }} style={styles.queueThumbImg} />
+                        ) : (
+                          <Text style={styles.smallGlyph}>♫</Text>
+                        )}
+                      </View>
+                      <View style={styles.queueMeta}>
+                        <Text
+                          style={[styles.queueTitle, isCurrent && { color: colors.accent }]}
+                          numberOfLines={1}
+                        >
+                          {item.title}
+                        </Text>
+                        <Text style={styles.queueArtist} numberOfLines={1}>
+                          {item.artist}
+                        </Text>
+                      </View>
+                      <Text style={styles.queueDur}>{formatDurationMs(item.durationMs)}</Text>
+                    </TouchableOpacity>
+                  </View>
                 );
               }}
             />

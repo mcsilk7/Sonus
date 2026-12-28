@@ -11,6 +11,7 @@ import { mobileApiClient, mobileOfflineStore, mobilePlayerStore } from '../lib/s
 let playerInitialized = false;
 let loadGeneration = 0;
 let activeLoadCount = 0;
+let lastEndedHandledGen = -1;
 
 /**
  * Rewrites loopback URLs (e.g. `http://localhost:9000/...` from dev MinIO)
@@ -206,8 +207,33 @@ export async function playbackService(): Promise<void> {
     mobilePlayerStore.getState().setProgress(event.position * 1000);
   });
 
-  TrackPlayer.addEventListener(Event.PlaybackQueueEnded, async () => {
-    await mobilePlayerStore.getState().handleTrackEnded();
+  TrackPlayer.addEventListener(Event.PlaybackQueueEnded, async (event) => {
+    // Ignore spurious end events fired while resetting/loading the next track
+    if (isNativeTrackLoading() || lastEndedHandledGen === loadGeneration) {
+      return;
+    }
+    const storeState = mobilePlayerStore.getState();
+    if (!storeState.currentTrack) {
+      return;
+    }
+    // Ignore immediate 0s queue-ended emitted before playback actually started
+    if (typeof event?.position === 'number' && event.position <= 0 && storeState.isLoadingTrack) {
+      return;
+    }
+
+    lastEndedHandledGen = loadGeneration;
+    if (storeState.repeatMode === 'ONE') {
+      await storeState.handleTrackEnded();
+      try {
+        await TrackPlayer.seekTo(0);
+        await TrackPlayer.play();
+      } catch {
+        // Ignore seek error
+      }
+      return;
+    }
+
+    await storeState.handleTrackEnded();
   });
 
   TrackPlayer.addEventListener(Event.PlaybackError, (event) => {

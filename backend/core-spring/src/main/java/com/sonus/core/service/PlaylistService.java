@@ -21,9 +21,11 @@ import com.sonus.core.repository.PlaylistRepository;
 import com.sonus.core.repository.PlaylistTrackRepository;
 import com.sonus.core.repository.TrackRepository;
 import com.sonus.core.repository.UserRepository;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -67,8 +69,25 @@ public class PlaylistService {
             trackCounts.put((UUID) row[0], (Long) row[1]);
         }
 
+        Map<UUID, Set<String>> coverUrlsByPlaylist = new HashMap<>();
+        for (Object[] row : playlistTrackRepository.findCoverUrlsByPlaylistIds(ids)) {
+            UUID pid = (UUID) row[0];
+            String url = (String) row[1];
+            if (url == null || url.isBlank()) {
+                continue;
+            }
+            Set<String> bucket = coverUrlsByPlaylist.computeIfAbsent(pid, k -> new LinkedHashSet<>());
+            if (bucket.size() < 4) {
+                bucket.add(url.trim());
+            }
+        }
+
         return playlists.stream()
-                .map(playlist -> PlaylistSummaryResponse.from(playlist, trackCounts.getOrDefault(playlist.getId(), 0L)))
+                .map(playlist -> PlaylistSummaryResponse.from(
+                        playlist,
+                        trackCounts.getOrDefault(playlist.getId(), 0L),
+                        new ArrayList<>(coverUrlsByPlaylist.getOrDefault(playlist.getId(), Collections.emptySet()))
+                ))
                 .toList();
     }
 

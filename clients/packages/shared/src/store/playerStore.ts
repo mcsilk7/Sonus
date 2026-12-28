@@ -23,6 +23,7 @@ export interface PlayerState {
   repeatMode: RepeatMode;
   shuffle: boolean;
   autoplayEnabled: boolean;
+  autoplayStartIndex: number | null;
   isFetchingAutoplay: boolean;
   error: string | null;
 
@@ -136,31 +137,76 @@ export function createPlayerStore(
       autoplayInFlight = (async () => {
         set({ isFetchingAutoplay: true });
         try {
-          const response = await apiClient.getAutoplayRecommendations({
-            trackIds: seedIds,
-            excludeTrackIds,
-            limit: AUTOPLAY_BATCH_LIMIT,
-          });
-
-          const freshTracks: Track[] = [];
           const existingIds = new Set(get().queue.map((t) => t.id));
-          for (const item of response.items ?? []) {
-            if (!item?.track?.id || existingIds.has(item.track.id)) {
-              continue;
+          const freshTracks: Track[] = [];
+
+          const collectUnique = (candidates: Track[]) => {
+            for (const track of candidates) {
+              if (!track?.id || existingIds.has(track.id)) {
+                continue;
+              }
+              existingIds.add(track.id);
+              freshTracks.push(track);
+              if (freshTracks.length >= AUTOPLAY_BATCH_LIMIT) {
+                break;
+              }
             }
-            existingIds.add(item.track.id);
-            freshTracks.push({
-              ...item.track,
-              liked: item.isLiked ?? item.track.liked,
+          };
+
+          // 1. Primary: session-based AI Autoplay recommendations
+          try {
+            const response = await apiClient.getAutoplayRecommendations({
+              trackIds: seedIds,
+              excludeTrackIds,
+              limit: AUTOPLAY_BATCH_LIMIT,
             });
+            collectUnique(
+              (response.items ?? [])
+                .filter((item) => Boolean(item?.track?.id))
+                .map((item) => ({
+                  ...item.track,
+                  liked: item.isLiked ?? item.track.liked,
+                }))
+            );
+          } catch {
+            // Fall through to personalized home recommendations
+          }
+
+          // 2. Fallback: "Dla Ciebie" personalized recommendations if autoplay returned empty/failed
+          if (freshTracks.length === 0) {
+            try {
+              const homeRes = await apiClient.getHomeRecommendations(20);
+              collectUnique(
+                (homeRes.items ?? [])
+                  .filter((item) => Boolean(item?.track?.id))
+                  .map((item) => ({
+                    ...item.track,
+                    liked: item.isLiked ?? item.track.liked,
+                  }))
+              );
+            } catch {
+              // Fall through to catalog fallback
+            }
+          }
+
+          // 3. Last-resort fallback: catalog tracks not yet in the queue
+          if (freshTracks.length === 0) {
+            try {
+              const catalogRes = await apiClient.listTracks(undefined, 0, 20);
+              collectUnique(catalogRes.items ?? []);
+            } catch {
+              // Offline or backend unreachable
+            }
           }
 
           if (freshTracks.length > 0 && get().queue.length > 0) {
-            set((state) => ({ queue: [...state.queue, ...freshTracks] }));
+            set((state) => ({
+              queue: [...state.queue, ...freshTracks],
+              autoplayStartIndex:
+                state.autoplayStartIndex ?? state.queue.length,
+            }));
           }
           return freshTracks;
-        } catch {
-          return [];
         } finally {
           set({ isFetchingAutoplay: false });
           autoplayInFlight = null;
@@ -296,10 +342,11 @@ export function createPlayerStore(
       }
 
       if (state.autoplayEnabled && state.currentTrack) {
-        const prevLength = state.queue.length;
-        const appended = await fetchAutoplayTracks();
-        if (appended.length > 0 && get().queue.length > prevLength) {
-          await loadIndex(prevLength);
+        await fetchAutoplayTracks();
+        const latest = get();
+        const nextIdx = latest.currentIndex + 1;
+        if (nextIdx >= 0 && nextIdx < latest.queue.length) {
+          await loadIndex(nextIdx);
           return;
         }
       }
@@ -322,6 +369,7 @@ export function createPlayerStore(
       repeatMode: 'OFF',
       shuffle: false,
       autoplayEnabled: true,
+      autoplayStartIndex: null,
       isFetchingAutoplay: false,
       error: null,
 
@@ -335,7 +383,7 @@ export function createPlayerStore(
           const foundIdx = contextQueue.findIndex((t) => t.id === track.id);
           const nextQueue = foundIdx >= 0 ? [...contextQueue] : [track, ...contextQueue];
           const targetIndex = foundIdx >= 0 ? foundIdx : 0;
-          set({ queue: nextQueue });
+          set({ queue: nextQueue, autoplayStartIndex: null });
           await loadIndex(targetIndex);
           return;
         }
@@ -355,7 +403,7 @@ export function createPlayerStore(
           return;
         }
         const safeIndex = Math.min(Math.max(0, startIndex), tracks.length - 1);
-        set({ queue: [...tracks] });
+        set({ queue: [...tracks], autoplayStartIndex: null });
         await loadIndex(safeIndex);
       },
 
@@ -412,6 +460,7 @@ export function createPlayerStore(
           isLoadingTrack: false,
           positionMs: 0,
           durationMs: 0,
+          autoplayStartIndex: null,
           error: null,
         });
       },
@@ -552,6 +601,7 @@ export function createPlayerStore(
           isLoadingTrack: false,
           positionMs: 0,
           durationMs: 0,
+          autoplayStartIndex: null,
           isFetchingAutoplay: false,
           error: null,
         });

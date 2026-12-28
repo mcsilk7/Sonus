@@ -15,6 +15,7 @@ export function QueueDrawer({ onClose }: QueueDrawerProps) {
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const autoplayEnabled = usePlayerStore((s) => s.autoplayEnabled);
+  const autoplayStartIndex = usePlayerStore((s) => s.autoplayStartIndex);
   const isFetchingAutoplay = usePlayerStore((s) => s.isFetchingAutoplay);
   const playIndex = usePlayerStore((s) => s.playIndex);
   const playTrack = usePlayerStore((s) => s.playTrack);
@@ -126,35 +127,52 @@ export function QueueDrawer({ onClose }: QueueDrawerProps) {
               </div>
             ) : (
               upNext.map(({ track, idx }) => (
-                <div key={`${track.id}-${idx}`} className="queue-item">
-                  {track.coverUrl ? (
-                    <img className="queue-cover-sm" src={track.coverUrl} alt={track.title} />
-                  ) : (
-                    <div className="queue-cover-sm">
-                      <Music size={15} />
+                <div key={`${track.id}-${idx}`}>
+                  {autoplayStartIndex !== null && idx === autoplayStartIndex && (
+                    <div
+                      className="queue-section-label"
+                      style={{
+                        color: '#FF9166',
+                        marginTop: 8,
+                        marginBottom: 4,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 5,
+                      }}
+                    >
+                      <Sparkles size={12} /> POLECANE (AUTOPLAY)
                     </div>
                   )}
-                  <button
-                    type="button"
-                    className="queue-item-main"
-                    onClick={() => void playIndex(idx, true)}
-                  >
-                    <div className="track-title" style={{ fontSize: 13 }}>
-                      {track.title}
-                    </div>
-                    <div className="track-artist" style={{ fontSize: 12 }}>
-                      {track.artist}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ width: 26, height: 26 }}
-                    title="Usuń z kolejki"
-                    onClick={() => removeFromQueue(idx)}
-                  >
-                    <X size={13} />
-                  </button>
+                  <div className="queue-item">
+                    {track.coverUrl ? (
+                      <img className="queue-cover-sm" src={track.coverUrl} alt={track.title} />
+                    ) : (
+                      <div className="queue-cover-sm">
+                        <Music size={15} />
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="queue-item-main"
+                      onClick={() => void playIndex(idx, true)}
+                    >
+                      <div className="track-title" style={{ fontSize: 13 }}>
+                        {track.title}
+                      </div>
+                      <div className="track-artist" style={{ fontSize: 12 }}>
+                        {track.artist}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 26, height: 26 }}
+                      title="Usuń z kolejki"
+                      onClick={() => removeFromQueue(idx)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
                 </div>
               ))
             )}

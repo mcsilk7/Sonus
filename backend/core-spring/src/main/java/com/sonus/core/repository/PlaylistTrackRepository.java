@@ -35,4 +35,14 @@ public interface PlaylistTrackRepository extends JpaRepository<PlaylistTrack, UU
             GROUP BY pt.playlist.id
             """)
     List<Object[]> countTracksByPlaylistIds(@Param("playlistIds") Collection<UUID> playlistIds);
+
+    @Query("""
+            SELECT pt.playlist.id, pt.track.coverUrl
+            FROM PlaylistTrack pt
+            WHERE pt.playlist.id IN :playlistIds
+              AND pt.track.coverUrl IS NOT NULL
+              AND pt.track.coverUrl <> ''
+            ORDER BY pt.playlist.id ASC, pt.position ASC
+            """)
+    List<Object[]> findCoverUrlsByPlaylistIds(@Param("playlistIds") Collection<UUID> playlistIds);
 }

@@ -205,13 +205,20 @@ export function ArtistScreen({
               {topTracks.slice(0, 10).map((track, idx) => {
                 const isDl = Boolean(downloadedTracks[track.id]);
                 const task = downloadQueue[track.id];
+                const thumbUri = downloadedTracks[track.id]?.localCoverUri ?? track.coverUrl;
                 return (
                   <TouchableOpacity
                     key={track.id}
                     style={styles.trackRow}
                     onPress={() => void playQueueSmart(topTracks, idx)}
                   >
-                    <Text style={styles.trackIdx}>{idx + 1}</Text>
+                    <View style={styles.trackThumb}>
+                      {thumbUri ? (
+                        <Image source={{ uri: thumbUri }} style={styles.fillImg} />
+                      ) : (
+                        <Text style={styles.trackIdx}>{idx + 1}</Text>
+                      )}
+                    </View>
                     <View style={styles.flexOne}>
                       <Text style={styles.trackTitle} numberOfLines={1}>
                         {track.title}
@@ -746,13 +753,20 @@ export function ExplorePlaylistScreen({
             {tracks.map((track, idx) => {
               const isDl = Boolean(downloadedTracks[track.id]);
               const task = downloadQueue[track.id];
+              const thumbUri = downloadedTracks[track.id]?.localCoverUri ?? track.coverUrl;
               return (
                 <TouchableOpacity
                   key={track.id}
                   style={styles.trackRow}
                   onPress={() => void playQueueSmart(tracks, idx)}
                 >
-                  <Text style={styles.trackIdx}>{idx + 1}</Text>
+                  <View style={styles.trackThumb}>
+                    {thumbUri ? (
+                      <Image source={{ uri: thumbUri }} style={styles.fillImg} />
+                    ) : (
+                      <Text style={styles.trackIdx}>{idx + 1}</Text>
+                    )}
+                  </View>
                   <View style={styles.flexOne}>
                     <Text style={styles.trackTitle} numberOfLines={1}>
                       {track.title}
@@ -880,7 +894,16 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.borderRow,
   },
-  trackIdx: { width: 22, fontSize: 12, color: colors.textDim },
+  trackIdx: { width: 22, fontSize: 12, color: colors.textDim, textAlign: 'center' },
+  trackThumb: {
+    width: 42,
+    height: 42,
+    borderRadius: 8,
+    backgroundColor: colors.bgElevated,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   flexOne: { flex: 1 },
   trackTitle: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
   trackSub: { fontSize: 12, color: colors.textDim, marginTop: 2 },

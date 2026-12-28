@@ -111,6 +111,7 @@ export interface PlaylistSummary {
   name: string;
   description: string | null;
   coverUrl: string | null;
+  coverUrls?: string[];
   isPublic: boolean;
   trackCount: number;
   createdAt: string;

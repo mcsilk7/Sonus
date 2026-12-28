@@ -58,6 +58,7 @@ import {
   PlaylistAddIcon,
   UserProfileIcon,
 } from './components/PlaybackIcons';
+import { PlaylistCoverCollage } from './components/PlaylistCoverCollage';
 import { AddToPlaylistModal } from './screens/AddToPlaylistModal';
 import { AlbumScreen, ArtistScreen, ExplorePlaylistScreen } from './screens/ArtistAlbumScreens';
 import { AuthScreen } from './screens/AuthScreen';
@@ -258,7 +259,7 @@ export function App(): React.JSX.Element {
       void loadAndPlayNativeTrack(localCurrentTrack, resolvedAudioUrl, positionMs, autoPlay);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedAudioUrl]);
+  }, [localCurrentTrack?.id, resolvedAudioUrl]);
 
   useEffect(() => {
     if (!localCurrentTrack || !resolvedAudioUrl || isNativeTrackLoading()) {
@@ -800,11 +801,11 @@ export function App(): React.JSX.Element {
                         onPress={() => void handleOpenPlaylist(pl)}
                       >
                         <View style={styles.recentSquare}>
-                          {pl.coverUrl ? (
-                            <Image source={{ uri: pl.coverUrl }} style={styles.fillImg} />
-                          ) : (
-                            <Text style={styles.placeholderGlyph}>♫</Text>
-                          )}
+                          <PlaylistCoverCollage
+                            coverUrl={pl.coverUrl}
+                            coverUrls={pl.coverUrls}
+                            glyphSize={28}
+                          />
                         </View>
                         <Text style={styles.recentLabel} numberOfLines={1}>
                           {pl.name}
@@ -1369,11 +1370,11 @@ export function App(): React.JSX.Element {
                       onPress={() => void handleOpenPlaylist(pl)}
                     >
                       <View style={styles.libThumb}>
-                        {pl.coverUrl ? (
-                          <Image source={{ uri: pl.coverUrl }} style={styles.fillImg} />
-                        ) : (
-                          <Text style={styles.smallGlyph}>♫</Text>
-                        )}
+                        <PlaylistCoverCollage
+                          coverUrl={pl.coverUrl}
+                          coverUrls={pl.coverUrls}
+                          glyphSize={16}
+                        />
                       </View>
                       <View style={styles.flexOne}>
                         <Text style={styles.recTitle} numberOfLines={1}>
