@@ -256,3 +256,38 @@ async def test_charts_and_moods_cached_for_6h() -> None:
     assert redis.ttls["sonus:meta:charts:PL"] == 6 * 3600
     assert redis.ttls["sonus:meta:mood_categories"] == 6 * 3600
     assert all(ttl == 6 * 3600 for ttl in redis.ttls.values())
+
+
+@pytest.mark.asyncio
+async def test_charts_handles_list_sections_and_upstream_fallback() -> None:
+    settings = Settings()
+    redis = InMemoryRedisCache()
+    yt = AsyncMock()
+    # Newer ytmusicapi versions can return list directly instead of {"items": [...]}
+    yt.get_charts_raw.return_value = {
+        "videos": [
+            {
+                "videoId": "vid_list_1",
+                "title": "List Hit",
+                "artists": [{"name": "Sanah", "id": "UC_SANAH"}],
+                "rank": "1",
+                "duration": "3:20",
+            }
+        ],
+        "artists": [
+            {
+                "browseId": "UC_SANAH",
+                "title": "Sanah",
+                "rank": "1",
+            }
+        ],
+    }
+
+    service = MetadataService(settings, redis, yt)  # type: ignore[arg-type]
+    charts = await service.get_charts("PL")
+
+    assert charts.country == "PL"
+    assert len(charts.songs) == 1
+    assert charts.songs[0].externalId == "vid_list_1"
+    assert charts.artists[0].browseId == "UC_SANAH"
+

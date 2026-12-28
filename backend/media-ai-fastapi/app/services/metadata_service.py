@@ -49,6 +49,19 @@ def _pick_best_thumbnail(thumbnails: Any) -> str | None:
     return str(valid[0]["url"])
 
 
+def _extract_items(section: Any) -> list[Any]:
+    if isinstance(section, list):
+        return section
+    if isinstance(section, dict):
+        items = section.get("items")
+        if isinstance(items, list):
+            return items
+        results = section.get("results")
+        if isinstance(results, list):
+            return results
+    return []
+
+
 def _extract_artists(raw_artists: Any) -> tuple[str, str | None]:
     if not isinstance(raw_artists, list):
         return "Unknown Artist", None
@@ -425,39 +438,74 @@ class MetadataService:
             raw = await self._yt.get_charts_raw(code)
         except Exception as exc:
             logger.warning("ytmusicapi get_charts failed for %s: %s", code, exc)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Failed to fetch charts for country={code}",
-            ) from exc
+            raw = None
+            if code != "ZZ":
+                try:
+                    raw = await self._yt.get_charts_raw("ZZ")
+                except Exception as fallback_exc:
+                    logger.warning("ytmusicapi get_charts global fallback failed: %s", fallback_exc)
 
-        songs_raw = ((raw or {}).get("songs") or {}).get("items") or []
-        videos_raw = ((raw or {}).get("videos") or {}).get("items") or []
-        trending_raw = ((raw or {}).get("trending") or {}).get("items") or []
-        artists_raw = ((raw or {}).get("artists") or {}).get("items") or []
-
-        songs = self._map_chart_tracks(songs_raw)
-        trending = self._map_chart_tracks(trending_raw or videos_raw)
-
-        # Some countries return songs inside `videos` when `songs` is empty
-        if not songs and videos_raw:
-            songs = self._map_chart_tracks(videos_raw)
-
+        songs: list[ChartTrackItem] = []
+        trending: list[ChartTrackItem] = []
         artists: list[ChartArtistSummary] = []
-        for entry in artists_raw:
-            if not isinstance(entry, dict) or not entry.get("browseId") or not entry.get("title"):
-                continue
-            artists.append(
-                ChartArtistSummary(
-                    browseId=str(entry["browseId"]).strip(),
-                    name=str(entry["title"]).strip(),
-                    subscribers=str(entry["subscribers"]).strip()
-                    if entry.get("subscribers")
-                    else None,
-                    rank=str(entry["rank"]).strip() if entry.get("rank") is not None else None,
-                    trend=str(entry["trend"]).strip() if entry.get("trend") else None,
-                    thumbnailUrl=_pick_best_thumbnail(entry.get("thumbnails")),
+
+        if isinstance(raw, dict):
+            songs_raw = _extract_items(raw.get("songs"))
+            videos_raw = _extract_items(raw.get("videos"))
+            trending_raw = _extract_items(raw.get("trending"))
+            artists_raw = _extract_items(raw.get("artists"))
+
+            songs = self._map_chart_tracks(songs_raw)
+            trending = self._map_chart_tracks(trending_raw or videos_raw)
+
+            # Some countries return songs inside `videos` or `trending` when `songs` is empty
+            if not songs and (videos_raw or trending_raw):
+                songs = self._map_chart_tracks(videos_raw or trending_raw)
+
+            for entry in artists_raw:
+                if not isinstance(entry, dict) or not entry.get("browseId") or not entry.get("title"):
+                    continue
+                artists.append(
+                    ChartArtistSummary(
+                        browseId=str(entry["browseId"]).strip(),
+                        name=str(entry["title"]).strip(),
+                        subscribers=str(entry["subscribers"]).strip()
+                        if entry.get("subscribers")
+                        else None,
+                        rank=str(entry["rank"]).strip() if entry.get("rank") is not None else None,
+                        trend=str(entry["trend"]).strip() if entry.get("trend") else None,
+                        thumbnailUrl=_pick_best_thumbnail(entry.get("thumbnails")),
+                    )
                 )
-            )
+
+        # Fallback to ytmusicapi top hits search if YouTube Music charts returned empty/errored
+        if not songs:
+            try:
+                query = "top hits polska" if code == "PL" else f"top hits {code}" if code != "ZZ" else "top global hits"
+                fallback_tracks = await self._yt.search(query, 20)
+                songs = [
+                    ChartTrackItem(**t.model_dump(), rank=str(idx + 1), trend="neutral")
+                    for idx, t in enumerate(fallback_tracks)
+                ]
+            except Exception as search_exc:
+                logger.warning("Fallback chart search failed for %s: %s", code, search_exc)
+
+        if not artists and songs:
+            seen_artists: set[str] = set()
+            for idx, song in enumerate(songs):
+                if song.artistBrowseId and song.artistBrowseId not in seen_artists:
+                    seen_artists.add(song.artistBrowseId)
+                    artists.append(
+                        ChartArtistSummary(
+                            browseId=song.artistBrowseId,
+                            name=song.artist.split(",")[0].strip(),
+                            rank=str(len(artists) + 1),
+                            trend="neutral",
+                            thumbnailUrl=song.coverUrl,
+                        )
+                    )
+                if len(artists) >= 10:
+                    break
 
         response = ExploreChartsResponse(
             country=code,
