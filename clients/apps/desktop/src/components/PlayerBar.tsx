@@ -45,6 +45,7 @@ interface PlayerBarProps {
   isPlayerExpanded: boolean;
   onTogglePlayerExpanded: () => void;
   onOpenLyrics: () => void;
+  onOpenArtist?: (browseId: string) => void;
   onToggleQueue: () => void;
   onToggleLike: (track: Track) => Promise<void>;
   connectAvailable: boolean;
@@ -74,6 +75,7 @@ export function PlayerBar({
   isPlayerExpanded,
   onTogglePlayerExpanded,
   onOpenLyrics,
+  onOpenArtist,
   onToggleQueue,
   onToggleLike,
   connectAvailable,
@@ -503,7 +505,22 @@ export function PlayerBar({
                 {error && !isPlayingOnPhone ? (
                   <span style={{ color: '#e5645a' }}>{error}</span>
                 ) : displayedTrack ? (
-                  displayedTrack.artist
+                  displayedTrack.artistBrowseId && onOpenArtist ? (
+                    <span
+                      role="link"
+                      tabIndex={0}
+                      className="link-inline"
+                      style={{ color: 'inherit', fontSize: 12 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenArtist(displayedTrack.artistBrowseId!);
+                      }}
+                    >
+                      {displayedTrack.artist}
+                    </span>
+                  ) : (
+                    displayedTrack.artist
+                  )
                 ) : (
                   'Wybierz utwór z biblioteki'
                 )}

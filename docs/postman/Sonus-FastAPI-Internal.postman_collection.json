@@ -1034,14 +1034,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
                   "pm.test('Popular playlists returned in sections', function () {",
                   "    const data = pm.response.json();",
                   "    pm.expect(data.country).to.eql('PL');",
                   "    pm.expect(data.sections).to.be.an('array').that.is.not.empty;",
                   "    const firstPl = data.sections.flatMap(s => s.playlists || [])[0];",
                   "    pm.expect(firstPl.playlistId).to.be.a('string').and.not.empty;",
-                  "    pm.collectionVariables.set('internalExplorePlaylistId', firstPl.playlistId);",
+                  "    pm.environment.set('internalExplorePlaylistId', firstPl.playlistId);",
                   "});"
                 ]
               }
@@ -1056,9 +1056,9 @@
               }
             ],
             "url": {
-              "raw": "{{fastApiUrl}}/internal/explore/popular-playlists?country=PL",
+              "raw": "{{mediaBaseUrl}}/internal/explore/popular-playlists?country=PL",
               "host": [
-                "{{fastApiUrl}}"
+                "{{mediaBaseUrl}}"
               ],
               "path": [
                 "internal",
@@ -1082,7 +1082,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
                   "pm.test('Playlist detail has unified Sonus tracks', function () {",
                   "    const data = pm.response.json();",
                   "    pm.expect(data.playlistId).to.be.a('string').and.not.empty;",
@@ -1102,9 +1102,9 @@
               }
             ],
             "url": {
-              "raw": "{{fastApiUrl}}/internal/explore/playlists/{{internalExplorePlaylistId}}?limit=20",
+              "raw": "{{mediaBaseUrl}}/internal/explore/playlists/{{internalExplorePlaylistId}}?limit=20",
               "host": [
-                "{{fastApiUrl}}"
+                "{{mediaBaseUrl}}"
               ],
               "path": [
                 "internal",
@@ -1122,12 +1122,6 @@
           }
         }
       ]
-    }
-  ],
-  "variable": [
-    {
-      "key": "internalExplorePlaylistId",
-      "value": ""
     }
   ]
 }

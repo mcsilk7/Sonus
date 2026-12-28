@@ -274,6 +274,7 @@ export interface ArtistDetailResponse {
   subscribers: string | null;
   bannerUrl: string | null;
   thumbnailUrl: string | null;
+  topTracks?: EnrichedTrackItem[];
   topSongs: EnrichedTrackItem[];
   albums: ArtistAlbumItem[];
   singles: ArtistAlbumItem[];
@@ -290,7 +291,20 @@ export interface AlbumDetailResponse {
   trackCount: number;
   duration: string | null;
   coverUrl: string | null;
+  saved?: boolean;
   tracks: EnrichedTrackItem[];
+}
+
+export interface SavedAlbum {
+  id: string;
+  browseId: string;
+  title: string;
+  artist: string;
+  artistBrowseId: string | null;
+  year: string | null;
+  coverUrl: string | null;
+  trackCount: number;
+  savedAt: string;
 }
 
 export interface ChartArtistItem {
@@ -342,5 +356,35 @@ export interface ExplorePlaylistDetailResponse {
   description: string | null;
   author: string | null;
   coverUrl: string | null;
+  trackCount?: number;
   tracks: EnrichedTrackItem[];
+}
+
+export interface PopularPlaylistItem {
+  playlistId: string;
+  title: string;
+  description: string | null;
+  author: string | null;
+  thumbnailUrl: string | null;
+  trackCount: number | null;
+  badge: string | null;
+}
+
+export interface PopularPlaylistSection {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  playlists: PopularPlaylistItem[];
+}
+
+export interface PopularPlaylistsResponse {
+  country: string;
+  sections: PopularPlaylistSection[];
+}
+
+export interface SaveExplorePlaylistRequest {
+  name?: string;
+  description?: string;
+  isPublic?: boolean;
+  limit?: number;
 }

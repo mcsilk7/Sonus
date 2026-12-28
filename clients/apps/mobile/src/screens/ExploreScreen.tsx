@@ -15,6 +15,8 @@ import {
   type MoodCategoriesResponse,
   type MoodItem,
   type MoodPlaylistItem,
+  type PopularPlaylistItem,
+  type PopularPlaylistsResponse,
   type Track,
 } from '@sonus/shared';
 import { playQueueSmart } from '../connect/connectManager';
@@ -24,21 +26,26 @@ import type { MobileCollection } from './DetailScreen';
 
 interface ExploreScreenProps {
   onOpenArtist: (browseId: string) => void;
+  onOpenAlbum: (browseId: string) => void;
+  onOpenExplorePlaylist: (playlistId: string, titleHint?: string) => void;
   onOpenCollection: (collection: MobileCollection) => void;
   onToggleLike: (track: Track) => Promise<void>;
 }
 
 export function ExploreScreen({
   onOpenArtist,
-  onOpenCollection,
+  onOpenAlbum,
+  onOpenExplorePlaylist,
   onToggleLike,
 }: ExploreScreenProps): React.JSX.Element {
   const [country, setCountry] = useState<'PL' | 'ZZ'>('PL');
   const [charts, setCharts] = useState<ExploreChartsResponse | null>(null);
+  const [popularPlaylists, setPopularPlaylists] = useState<PopularPlaylistsResponse | null>(null);
   const [moods, setMoods] = useState<MoodCategoriesResponse | null>(null);
   const [selectedMood, setSelectedMood] = useState<MoodItem | null>(null);
   const [moodPlaylists, setMoodPlaylists] = useState<MoodPlaylistItem[]>([]);
   const [loadingCharts, setLoadingCharts] = useState(true);
+  const [loadingPopular, setLoadingPopular] = useState(true);
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
   const [busyPlaylistId, setBusyPlaylistId] = useState<string | null>(null);
 
@@ -49,10 +56,12 @@ export function ExploreScreen({
   useEffect(() => {
     if (isEffectiveOffline) {
       setLoadingCharts(false);
+      setLoadingPopular(false);
       return;
     }
     let active = true;
     setLoadingCharts(true);
+    setLoadingPopular(true);
     void mobileApiClient
       .getExploreCharts(country)
       .then((res) => {
@@ -62,6 +71,19 @@ export function ExploreScreen({
       .finally(() => {
         if (active) setLoadingCharts(false);
       });
+
+    void mobileApiClient
+      .getPopularPlaylists(country)
+      .then((res) => {
+        if (active) setPopularPlaylists(res);
+      })
+      .catch(() => {
+        if (active) setPopularPlaylists(null);
+      })
+      .finally(() => {
+        if (active) setLoadingPopular(false);
+      });
+
     return () => {
       active = false;
     };
@@ -97,24 +119,20 @@ export function ExploreScreen({
     }
   };
 
-  const handleOpenPlaylist = async (pl: MoodPlaylistItem, playNow: boolean) => {
+  const handleOpenPlaylist = async (
+    pl: MoodPlaylistItem | PopularPlaylistItem,
+    playNow: boolean
+  ) => {
+    if (!playNow) {
+      onOpenExplorePlaylist(pl.playlistId, pl.title);
+      return;
+    }
     setBusyPlaylistId(pl.playlistId);
     try {
       const detail = await mobileApiClient.getExplorePlaylist(pl.playlistId, 35);
       const tracks = detail.tracks.map(unwrapEnrichedTrack);
-      if (tracks.length === 0) {
-        return;
-      }
-      if (playNow) {
+      if (tracks.length > 0) {
         await playQueueSmart(tracks, 0);
-      } else {
-        onOpenCollection({
-          kind: 'catalog',
-          title: detail.title || pl.title,
-          subtitle: `Odkrywaj · ${tracks.length} utworów`,
-          coverUrl: detail.coverUrl ?? pl.thumbnailUrl,
-          tracks,
-        });
       }
     } finally {
       setBusyPlaylistId(null);
@@ -156,6 +174,61 @@ export function ExploreScreen({
         </View>
       </View>
 
+      {/* Popular Playlists Sections */}
+      {loadingPopular ? (
+        <ActivityIndicator color={colors.accent} style={{ marginVertical: 14 }} />
+      ) : (
+        (popularPlaylists?.sections ?? []).map((sec) => (
+          <View key={sec.id} style={styles.section}>
+            <Text style={styles.sectionTitle}>{sec.title}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.hRow}>
+                {sec.playlists.map((pl) => {
+                  const busy = busyPlaylistId === pl.playlistId;
+                  return (
+                    <TouchableOpacity
+                      key={pl.playlistId}
+                      style={styles.popCard}
+                      onPress={() => void handleOpenPlaylist(pl, false)}
+                    >
+                      <View style={styles.popThumb}>
+                        {pl.thumbnailUrl ? (
+                          <Image source={{ uri: pl.thumbnailUrl }} style={styles.fillImg} />
+                        ) : (
+                          <Text style={styles.smallGlyph}>♫</Text>
+                        )}
+                        {pl.badge ? (
+                          <View style={styles.popBadge}>
+                            <Text style={styles.popBadgeText} numberOfLines={1}>
+                              {pl.badge}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.popTitle} numberOfLines={1}>
+                        {pl.title}
+                      </Text>
+                      <Text style={styles.popSub} numberOfLines={1}>
+                        {pl.author || 'YouTube Music'}
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.popPlayBtn}
+                        disabled={busy}
+                        onPress={() => void handleOpenPlaylist(pl, true)}
+                      >
+                        <Text style={styles.popPlayText}>
+                          {busy ? '…' : '▶ Odtwórz'}
+                        </Text>
+                      </TouchableOpacity>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </View>
+        ))
+      )}
+
       {/* Top Songs */}
       <View style={styles.section}>
         <View style={styles.secHeader}>
@@ -190,16 +263,32 @@ export function ExploreScreen({
                 <Text style={styles.rowTitle} numberOfLines={1}>
                   {track.title}
                 </Text>
-                <TouchableOpacity
-                  disabled={!track.artistBrowseId}
-                  onPress={() => {
-                    if (track.artistBrowseId) onOpenArtist(track.artistBrowseId);
-                  }}
-                >
-                  <Text style={styles.rowSub} numberOfLines={1}>
-                    {track.artist}
-                  </Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <TouchableOpacity
+                    disabled={!track.artistBrowseId}
+                    onPress={() => {
+                      if (track.artistBrowseId) onOpenArtist(track.artistBrowseId);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.rowSub,
+                        track.artistBrowseId ? { color: colors.accentSoftText } : undefined,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {track.artist}
+                    </Text>
+                  </TouchableOpacity>
+                  {track.album && track.albumBrowseId ? (
+                    <TouchableOpacity onPress={() => onOpenAlbum(track.albumBrowseId!)}>
+                      <Text style={styles.rowSub} numberOfLines={1}>
+                        {' · '}
+                        {track.album}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
               </View>
               <TouchableOpacity style={styles.tapBtn} onPress={() => void onToggleLike(track)}>
                 <Text style={styles.heartText}>{track.liked ? '♥' : '♡'}</Text>
@@ -416,4 +505,45 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   playSmallText: { fontSize: 12, color: colors.accent, fontWeight: '700' },
+  popCard: {
+    width: 148,
+    backgroundColor: colors.bgSurface,
+    borderRadius: 14,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    gap: 6,
+  },
+  popThumb: {
+    width: 128,
+    height: 128,
+    borderRadius: 10,
+    backgroundColor: colors.bgElevated,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  popBadge: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    maxWidth: 114,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(20, 19, 26, 0.85)',
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+  },
+  popBadgeText: { fontSize: 10, fontWeight: '700', color: colors.accentSoftText },
+  popTitle: { fontSize: 13, fontWeight: '700', color: colors.textPrimary },
+  popSub: { fontSize: 11, color: colors.textDim },
+  popPlayBtn: {
+    marginTop: 2,
+    borderRadius: 999,
+    paddingVertical: 6,
+    backgroundColor: colors.bgControl,
+    alignItems: 'center',
+  },
+  popPlayText: { fontSize: 11, fontWeight: '700', color: colors.accentSoftText },
 });

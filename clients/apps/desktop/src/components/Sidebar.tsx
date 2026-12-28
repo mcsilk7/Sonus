@@ -22,6 +22,7 @@ export type ActiveView =
   | { type: 'search'; initialQuery?: string }
   | { type: 'artist'; browseId: string }
   | { type: 'album'; browseId: string }
+  | { type: 'explore-playlist'; playlistId: string; titleHint?: string }
   | { type: 'library' }
   | { type: 'downloads' }
   | { type: 'settings' }

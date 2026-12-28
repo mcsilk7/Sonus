@@ -12,5 +12,6 @@ public record AlbumDetailResponse(
         int trackCount,
         String duration,
         String coverUrl,
+        boolean saved,
         List<EnrichedTrackItem> tracks
 ) {}

@@ -14,6 +14,7 @@ import {
   unwrapEnrichedTrack,
   type AlbumDetailResponse,
   type ArtistDetailResponse,
+  type ExplorePlaylistDetailResponse,
   type Track,
 } from '@sonus/shared';
 import { playQueueSmart } from '../connect/connectManager';
@@ -42,12 +43,15 @@ export function ArtistScreen({
   const [artist, setArtist] = useState<ArtistDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [expandBio, setExpandBio] = useState(false);
 
   const shuffle = useMobilePlayerStore((s) => s.shuffle);
   const toggleShuffle = useMobilePlayerStore((s) => s.toggleShuffle);
   const downloadedTracks = useMobileOfflineStore((s) => s.downloadedTracks);
   const downloadQueue = useMobileOfflineStore((s) => s.downloadQueue);
   const downloadTrack = useMobileOfflineStore((s) => s.downloadTrack);
+  const addToQueue = useMobilePlayerStore((s) => s.addToQueue);
+  const [queuedNotice, setQueuedNotice] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -69,7 +73,11 @@ export function ArtistScreen({
     };
   }, [browseId]);
 
-  const topTracks: Track[] = (artist?.topSongs ?? []).map(unwrapEnrichedTrack);
+  const sourceTracks =
+    artist?.topTracks && artist.topTracks.length > 0
+      ? artist.topTracks
+      : (artist?.topSongs ?? []);
+  const topTracks: Track[] = sourceTracks.map(unwrapEnrichedTrack);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -109,7 +117,7 @@ export function ArtistScreen({
                   disabled={topTracks.length === 0}
                   onPress={() => void playQueueSmart(topTracks, 0)}
                 >
-                  <Text style={styles.playPillText}>▶ Odtwórz</Text>
+                  <Text style={styles.playPillText}>▶ Odtwórz popularne</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.outlinePill}
@@ -126,6 +134,23 @@ export function ArtistScreen({
               </View>
             </View>
           </View>
+
+          {artist.description ? (
+            <TouchableOpacity
+              style={styles.bioCard}
+              activeOpacity={0.85}
+              onPress={() => setExpandBio((prev) => !prev)}
+            >
+              <Text style={styles.bioText} numberOfLines={expandBio ? undefined : 3}>
+                {artist.description}
+              </Text>
+              {artist.description.length > 140 ? (
+                <Text style={styles.bioToggle}>
+                  {expandBio ? 'Pokaż mniej' : 'Czytaj więcej'}
+                </Text>
+              ) : null}
+            </TouchableOpacity>
+          ) : null}
 
           {topTracks.length > 0 ? (
             <View style={styles.section}>
@@ -144,9 +169,22 @@ export function ArtistScreen({
                       <Text style={styles.trackTitle} numberOfLines={1}>
                         {track.title}
                       </Text>
-                      <Text style={styles.trackSub} numberOfLines={1}>
-                        {track.album || track.artist}
-                      </Text>
+                      <TouchableOpacity
+                        disabled={!track.albumBrowseId}
+                        onPress={() => {
+                          if (track.albumBrowseId) onOpenAlbum(track.albumBrowseId);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.trackSub,
+                            track.albumBrowseId ? { color: colors.accentSoftText } : undefined,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {track.album || track.artist}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                     <TouchableOpacity
                       style={styles.tapBtn}
@@ -279,6 +317,7 @@ interface AlbumScreenProps {
   onBack: () => void;
   onOpenArtist: (browseId: string) => void;
   onToggleLike: (track: Track) => Promise<void>;
+  onAlbumSavedChange?: () => Promise<void>;
 }
 
 export function AlbumScreen({
@@ -286,14 +325,19 @@ export function AlbumScreen({
   onBack,
   onOpenArtist,
   onToggleLike,
+  onAlbumSavedChange,
 }: AlbumScreenProps): React.JSX.Element {
   const [album, setAlbum] = useState<AlbumDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
+  const [savingAlbum, setSavingAlbum] = useState(false);
 
   const downloadedTracks = useMobileOfflineStore((s) => s.downloadedTracks);
   const downloadQueue = useMobileOfflineStore((s) => s.downloadQueue);
   const downloadTrack = useMobileOfflineStore((s) => s.downloadTrack);
+  const addToQueue = useMobilePlayerStore((s) => s.addToQueue);
+  const [queuedNotice, setQueuedNotice] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -302,7 +346,10 @@ export function AlbumScreen({
     void mobileApiClient
       .getAlbum(browseId)
       .then((res) => {
-        if (active) setAlbum(res);
+        if (active) {
+          setAlbum(res);
+          setIsSaved(Boolean(res.saved));
+        }
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : 'Błąd ładowania albumu');
@@ -316,6 +363,29 @@ export function AlbumScreen({
   }, [browseId]);
 
   const tracks: Track[] = (album?.tracks ?? []).map(unwrapEnrichedTrack);
+
+  const handleToggleSaveAlbum = async () => {
+    if (!album || savingAlbum) {
+      return;
+    }
+    setSavingAlbum(true);
+    try {
+      if (isSaved) {
+        await mobileApiClient.unsaveAlbum(album.browseId);
+        setIsSaved(false);
+      } else {
+        await mobileApiClient.saveAlbum(album.browseId);
+        setIsSaved(true);
+      }
+      if (onAlbumSavedChange) {
+        await onAlbumSavedChange();
+      }
+    } catch {
+      // Ignore transient error
+    } finally {
+      setSavingAlbum(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -364,13 +434,42 @@ export function AlbumScreen({
                 {album.year ? ` · ${album.year}` : ''}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.playPill, { marginTop: 12 }]}
-              disabled={tracks.length === 0}
-              onPress={() => void playQueueSmart(tracks, 0)}
-            >
-              <Text style={styles.playPillText}>▶ Odtwórz album ({tracks.length})</Text>
-            </TouchableOpacity>
+            <View style={[styles.heroActions, { flexWrap: 'wrap', justifyContent: 'center' }]}>
+              <TouchableOpacity
+                style={styles.playPill}
+                disabled={tracks.length === 0}
+                onPress={() => void playQueueSmart(tracks, 0)}
+              >
+                <Text style={styles.playPillText}>▶ Odtwórz album ({tracks.length})</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={isSaved ? styles.savedPill : styles.outlinePill}
+                disabled={savingAlbum}
+                onPress={() => void handleToggleSaveAlbum()}
+              >
+                <Text style={isSaved ? styles.savedPillText : styles.outlinePillText}>
+                  {savingAlbum
+                    ? 'Zapisywanie…'
+                    : isSaved
+                      ? '✓ Zapisano'
+                      : '+ Zapisz album'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.outlinePill}
+                disabled={tracks.length === 0}
+                onPress={() => {
+                  for (const track of tracks) {
+                    addToQueue(track);
+                  }
+                  setQueuedNotice(true);
+                }}
+              >
+                <Text style={styles.outlinePillText}>
+                  {queuedNotice ? '✓ W kolejce' : '+ Do kolejki'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           <View style={styles.section}>
@@ -391,6 +490,232 @@ export function AlbumScreen({
                     <Text style={styles.trackSub} numberOfLines={1}>
                       {track.artist}
                     </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.tapBtn}
+                    onPress={() => void downloadTrack(track)}
+                  >
+                    <Text
+                      style={[
+                        styles.dlText,
+                        isDl && { color: colors.success },
+                        task && { color: colors.accent },
+                      ]}
+                    >
+                      {task?.status === 'downloading'
+                        ? `${task.progress}%`
+                        : isDl
+                          ? '✓'
+                          : '↓'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.tapBtn}
+                    onPress={() => void onToggleLike(track)}
+                  >
+                    <Text style={styles.heartText}>{track.liked ? '♥' : '♡'}</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.durText}>{formatDurationMs(track.durationMs)}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </ScrollView>
+      )}
+    </SafeAreaView>
+  );
+}
+
+interface ExplorePlaylistScreenProps {
+  playlistId: string;
+  titleHint?: string;
+  onBack: () => void;
+  onOpenArtist: (browseId: string) => void;
+  onOpenAlbum: (browseId: string) => void;
+  onToggleLike: (track: Track) => Promise<void>;
+  onPlaylistSaved: () => Promise<void>;
+}
+
+export function ExplorePlaylistScreen({
+  playlistId,
+  titleHint,
+  onBack,
+  onOpenArtist,
+  onOpenAlbum,
+  onToggleLike,
+  onPlaylistSaved,
+}: ExplorePlaylistScreenProps): React.JSX.Element {
+  const [detail, setDetail] = useState<ExplorePlaylistDetailResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [savedOk, setSavedOk] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const addToQueue = useMobilePlayerStore((s) => s.addToQueue);
+  const downloadedTracks = useMobileOfflineStore((s) => s.downloadedTracks);
+  const downloadQueue = useMobileOfflineStore((s) => s.downloadQueue);
+  const downloadTrack = useMobileOfflineStore((s) => s.downloadTrack);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setSavedOk(false);
+    void mobileApiClient
+      .getExplorePlaylist(playlistId, 50)
+      .then((res) => {
+        if (active) setDetail(res);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Błąd ładowania playlisty');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [playlistId]);
+
+  const tracks: Track[] = (detail?.tracks ?? []).map(unwrapEnrichedTrack);
+
+  const handleSave = async () => {
+    if (saving || savedOk) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await mobileApiClient.saveExplorePlaylist(playlistId, {
+        isPublic: false,
+        limit: 50,
+      });
+      setSavedOk(true);
+      await onPlaylistSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nie udało się zapisać playlisty');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <View style={styles.topBar}>
+        <TouchableOpacity style={styles.iconBtn} onPress={onBack}>
+          <Text style={styles.topIcon}>‹</Text>
+        </TouchableOpacity>
+        <Text style={styles.topTitle} numberOfLines={1}>
+          {detail?.title ?? titleHint ?? 'Playlista'}
+        </Text>
+        <View style={styles.iconBtn} />
+      </View>
+
+      {loading ? (
+        <View style={styles.centerWrap}>
+          <ActivityIndicator color={colors.accent} />
+        </View>
+      ) : error || !detail ? (
+        <View style={styles.centerWrap}>
+          <Text style={styles.errText}>{error ?? 'Nie znaleziono playlisty'}</Text>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.albumHero}>
+            <View style={styles.albumCover}>
+              {detail.coverUrl ? (
+                <Image source={{ uri: detail.coverUrl }} style={styles.fillImg} />
+              ) : (
+                <Text style={styles.glyph}>♫</Text>
+              )}
+            </View>
+            <Text style={styles.heroKicker}>POPULARNA PLAYLISTA</Text>
+            <Text style={styles.albumTitle}>{detail.title}</Text>
+            <Text style={styles.albumArtist}>
+              {detail.author ? `${detail.author} · ` : ''}
+              {tracks.length} utworów
+            </Text>
+            {detail.description ? (
+              <Text style={[styles.bioText, { textAlign: 'center', marginTop: 4 }]} numberOfLines={3}>
+                {detail.description}
+              </Text>
+            ) : null}
+
+            <View style={[styles.heroActions, { flexWrap: 'wrap', justifyContent: 'center' }]}>
+              <TouchableOpacity
+                style={styles.playPill}
+                disabled={tracks.length === 0}
+                onPress={() => void playQueueSmart(tracks, 0)}
+              >
+                <Text style={styles.playPillText}>▶ Odtwórz wszystko</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={savedOk ? styles.savedPill : styles.outlinePill}
+                disabled={tracks.length === 0 || saving || savedOk}
+                onPress={() => void handleSave()}
+              >
+                <Text style={savedOk ? styles.savedPillText : styles.outlinePillText}>
+                  {saving
+                    ? 'Zapisywanie…'
+                    : savedOk
+                      ? '✓ Zapisano w bibliotece'
+                      : '+ Zapisz w bibliotece'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.outlinePill}
+                disabled={tracks.length === 0}
+                onPress={() => {
+                  for (const track of tracks) {
+                    addToQueue(track);
+                  }
+                }}
+              >
+                <Text style={styles.outlinePillText}>+ Kolejka</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <View style={styles.section}>
+            {tracks.map((track, idx) => {
+              const isDl = Boolean(downloadedTracks[track.id]);
+              const task = downloadQueue[track.id];
+              return (
+                <TouchableOpacity
+                  key={track.id}
+                  style={styles.trackRow}
+                  onPress={() => void playQueueSmart(tracks, idx)}
+                >
+                  <Text style={styles.trackIdx}>{idx + 1}</Text>
+                  <View style={styles.flexOne}>
+                    <Text style={styles.trackTitle} numberOfLines={1}>
+                      {track.title}
+                    </Text>
+                    <View style={styles.inlineMetaRow}>
+                      <TouchableOpacity
+                        disabled={!track.artistBrowseId}
+                        onPress={() => {
+                          if (track.artistBrowseId) onOpenArtist(track.artistBrowseId);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.trackSub,
+                            track.artistBrowseId ? { color: colors.accentSoftText } : undefined,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {track.artist}
+                        </Text>
+                      </TouchableOpacity>
+                      {track.album && track.albumBrowseId ? (
+                        <TouchableOpacity onPress={() => onOpenAlbum(track.albumBrowseId!)}>
+                          <Text style={styles.trackSub} numberOfLines={1}>
+                            {' · '}
+                            {track.album}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
                   </View>
                   <TouchableOpacity
                     style={styles.tapBtn}
@@ -526,4 +851,24 @@ const styles = StyleSheet.create({
   },
   albumTitle: { fontSize: 20, fontWeight: '700', color: colors.textPrimary, textAlign: 'center' },
   albumArtist: { fontSize: 14, color: colors.textDim, fontWeight: '600' },
+  bioCard: {
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    gap: 6,
+  },
+  bioText: { fontSize: 13, lineHeight: 19, color: colors.textSecondary },
+  bioToggle: { fontSize: 12, fontWeight: '700', color: colors.accentSoftText },
+  savedPill: {
+    borderWidth: 1,
+    borderColor: colors.success,
+    backgroundColor: 'rgba(107, 163, 107, 0.14)',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+  },
+  savedPillText: { color: colors.success, fontWeight: '700', fontSize: 13 },
+  inlineMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'nowrap' },
 });

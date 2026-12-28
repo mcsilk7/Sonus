@@ -6,6 +6,7 @@ import { ArtistView } from './components/ArtistView';
 import { AuthScreen } from './components/AuthScreen';
 import { CollectionView } from './components/CollectionView';
 import { DownloadedView } from './components/DownloadedView';
+import { ExplorePlaylistView } from './components/ExplorePlaylistView';
 import { ExploreView } from './components/ExploreView';
 import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
@@ -321,6 +322,23 @@ export function App() {
               onSelectView={navigateToView}
               onToggleLike={handleToggleLike}
               onAddToPlaylist={handleAddToPlaylist}
+              onPlaylistSaved={loadPlaylists}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeView.type === 'explore-playlist' && (
+            <ExplorePlaylistView
+              playlistId={activeView.playlistId}
+              titleHint={activeView.titleHint}
+              playlists={playlists}
+              likedOverrides={likedOverrides}
+              onSelectView={navigateToView}
+              onToggleLike={handleToggleLike}
+              onAddToPlaylist={handleAddToPlaylist}
+              onPlaylistSaved={async () => {
+                await loadPlaylists();
+              }}
               onNotify={showToast}
             />
           )}
@@ -344,6 +362,7 @@ export function App() {
               onSelectView={navigateToView}
               onToggleLike={handleToggleLike}
               onAddToPlaylist={handleAddToPlaylist}
+              onNotify={showToast}
             />
           )}
 
@@ -399,6 +418,8 @@ export function App() {
               setResults={setSearchResults}
               onToggleLike={handleToggleLike}
               onAddToPlaylist={handleAddToPlaylist}
+              onOpenArtist={(browseId) => navigateToView({ type: 'artist', browseId })}
+              onOpenAlbum={(browseId) => navigateToView({ type: 'album', browseId })}
             />
           )}
 
@@ -466,6 +487,7 @@ export function App() {
         isPlayerExpanded={activeView.type === 'player'}
         onTogglePlayerExpanded={togglePlayerView}
         onOpenLyrics={() => navigateToView({ type: 'player', tab: 'lyrics' })}
+        onOpenArtist={(browseId) => navigateToView({ type: 'artist', browseId })}
         onToggleQueue={() => setQueueOpen((prev) => !prev)}
         onToggleLike={handleToggleLike}
         connectAvailable={connectReceiver.isAvailable}

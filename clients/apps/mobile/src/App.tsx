@@ -20,6 +20,7 @@ import {
   type ListeningHistoryItem,
   type PlaylistSummary,
   type RecommendedTrackItem,
+  type SavedAlbum,
   type SourceProvider,
   type Track,
 } from '@sonus/shared';
@@ -48,7 +49,11 @@ import {
   isNativeTrackLoading,
   loadAndPlayNativeTrack,
 } from './player/trackPlayerService';
-import { AlbumScreen, ArtistScreen } from './screens/ArtistAlbumScreens';
+import {
+  AlbumScreen,
+  ArtistScreen,
+  ExplorePlaylistScreen,
+} from './screens/ArtistAlbumScreens';
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
 import { DevicesModal } from './screens/DevicesModal';
@@ -67,7 +72,8 @@ type OverlayScreen =
   | 'settings'
   | 'downloads'
   | 'artist'
-  | 'album';
+  | 'album'
+  | 'explore-playlist';
 type LibraryFilter = 'playlists' | 'downloads' | 'artists' | 'albums';
 type SearchFilter = 'ALL' | SourceProvider;
 
@@ -112,8 +118,10 @@ export function App(): React.JSX.Element {
   const [devicesModalVisible, setDevicesModalVisible] = useState(false);
   const [activeCollection, setActiveCollection] = useState<MobileCollection | null>(null);
   const [activeBrowseId, setActiveBrowseId] = useState<string | null>(null);
+  const [activeBrowseTitle, setActiveBrowseTitle] = useState<string | undefined>(undefined);
 
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
+  const [savedAlbums, setSavedAlbums] = useState<SavedAlbum[]>([]);
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
   const [history, setHistory] = useState<ListeningHistoryItem[]>([]);
   const [catalogTracks, setCatalogTracks] = useState<Track[]>([]);
@@ -188,14 +196,16 @@ export function App(): React.JSX.Element {
 
   const loadUserLibrary = useCallback(async () => {
     try {
-      const [plList, likesRes, histRes, tracksRes, recRes] = await Promise.all([
+      const [plList, savedAlbList, likesRes, histRes, tracksRes, recRes] = await Promise.all([
         mobileApiClient.listPlaylists().catch(() => [] as PlaylistSummary[]),
+        mobileApiClient.listSavedAlbums().catch(() => [] as SavedAlbum[]),
         mobileApiClient.listLikes(0, 100).catch(() => null),
         mobileApiClient.listHistory(0, 30).catch(() => null),
         mobileApiClient.listTracks(undefined, 0, 50).catch(() => null),
         mobileApiClient.getHomeRecommendations(20).catch(() => null),
       ]);
       setPlaylists(plList);
+      setSavedAlbums(savedAlbList);
       if (likesRes) {
         setLikedTracks(likesRes.items.map((i) => i.track));
       }
@@ -219,6 +229,7 @@ export function App(): React.JSX.Element {
       void loadUserLibrary();
     } else if (!isAuthenticated) {
       setPlaylists([]);
+      setSavedAlbums([]);
       setLikedTracks([]);
       setHistory([]);
       setCatalogTracks([]);
@@ -541,6 +552,30 @@ export function App(): React.JSX.Element {
             setOverlay('artist');
           }}
           onToggleLike={handleToggleLike}
+          onAlbumSavedChange={loadUserLibrary}
+        />
+      </>
+    );
+  }
+
+  if (overlay === 'explore-playlist' && activeBrowseId) {
+    return (
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
+        <ExplorePlaylistScreen
+          playlistId={activeBrowseId}
+          titleHint={activeBrowseTitle}
+          onBack={() => setOverlay('none')}
+          onOpenArtist={(artistId) => {
+            setActiveBrowseId(artistId);
+            setOverlay('artist');
+          }}
+          onOpenAlbum={(albumId) => {
+            setActiveBrowseId(albumId);
+            setOverlay('album');
+          }}
+          onToggleLike={handleToggleLike}
+          onPlaylistSaved={loadUserLibrary}
         />
       </>
     );
@@ -903,6 +938,15 @@ export function App(): React.JSX.Element {
               setActiveBrowseId(browseId);
               setOverlay('artist');
             }}
+            onOpenAlbum={(browseId) => {
+              setActiveBrowseId(browseId);
+              setOverlay('album');
+            }}
+            onOpenExplorePlaylist={(playlistId, titleHint) => {
+              setActiveBrowseId(playlistId);
+              setActiveBrowseTitle(titleHint);
+              setOverlay('explore-playlist');
+            }}
             onOpenCollection={(col) => {
               setActiveCollection(col);
               setOverlay('detail');
@@ -1034,9 +1078,45 @@ export function App(): React.JSX.Element {
                         <Text style={styles.recTitle} numberOfLines={1}>
                           {item.title}
                         </Text>
-                        <Text style={styles.recSub} numberOfLines={1}>
-                          {item.artist} · {formatProviderLabel(item.sourceProvider)}
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                          <TouchableOpacity
+                            disabled={!item.artistBrowseId}
+                            onPress={() => {
+                              if (item.artistBrowseId) {
+                                setActiveBrowseId(item.artistBrowseId);
+                                setOverlay('artist');
+                              }
+                            }}
+                          >
+                            <Text
+                              style={[
+                                styles.recSub,
+                                item.artistBrowseId ? { color: colors.accentSoftText } : undefined,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {item.artist}
+                            </Text>
+                          </TouchableOpacity>
+                          {item.album && item.albumBrowseId ? (
+                            <TouchableOpacity
+                              onPress={() => {
+                                setActiveBrowseId(item.albumBrowseId!);
+                                setOverlay('album');
+                              }}
+                            >
+                              <Text style={styles.recSub} numberOfLines={1}>
+                                {' · '}
+                                {item.album}
+                              </Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <Text style={styles.recSub} numberOfLines={1}>
+                              {' · '}
+                              {formatProviderLabel(item.sourceProvider)}
+                            </Text>
+                          )}
+                        </View>
                       </View>
                       <TouchableOpacity
                         style={styles.likeTap}
@@ -1297,11 +1377,42 @@ export function App(): React.JSX.Element {
                   ))
                 : null}
 
-              {libraryFilter === 'albums'
-                ? albumsMap.map(([albumName, data], idx) => (
+              {libraryFilter === 'albums' ? (
+                <>
+                  {savedAlbums.map((saved, idx) => (
+                    <TouchableOpacity
+                      key={saved.browseId}
+                      style={idx === 0 ? styles.libRowFirst : styles.libRow}
+                      onPress={() => {
+                        setActiveBrowseId(saved.browseId);
+                        setOverlay('album');
+                      }}
+                    >
+                      <View style={styles.libThumb}>
+                        {saved.coverUrl ? (
+                          <Image source={{ uri: saved.coverUrl }} style={styles.fillImg} />
+                        ) : (
+                          <Text style={styles.smallGlyph}>◎</Text>
+                        )}
+                      </View>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.recTitle} numberOfLines={1}>
+                          {saved.title}
+                        </Text>
+                        <Text style={styles.recSub} numberOfLines={1}>
+                          Zapisany album · {saved.artist}
+                          {saved.year ? ` · ${saved.year}` : ''}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+
+                  {albumsMap.map(([albumName, data], idx) => (
                     <TouchableOpacity
                       key={albumName}
-                      style={idx === 0 ? styles.libRowFirst : styles.libRow}
+                      style={
+                        savedAlbums.length === 0 && idx === 0 ? styles.libRowFirst : styles.libRow
+                      }
                       onPress={() => {
                         setActiveCollection({
                           kind: 'album',
@@ -1327,8 +1438,9 @@ export function App(): React.JSX.Element {
                         <Text style={styles.recSub}>Album · {data.artist}</Text>
                       </View>
                     </TouchableOpacity>
-                  ))
-                : null}
+                  ))}
+                </>
+              ) : null}
             </ScrollView>
           </View>
         ) : null}

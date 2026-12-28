@@ -5,7 +5,15 @@ import {
   type PlaylistSummary,
   type Track,
 } from '@sonus/shared';
-import { ArrowLeft, Disc, Play, Shuffle } from 'lucide-react';
+import {
+  ArrowLeft,
+  BookmarkCheck,
+  BookmarkPlus,
+  Disc,
+  ListPlus,
+  Play,
+  Shuffle,
+} from 'lucide-react';
 import { apiClient, usePlayerStore } from '../lib/sonus';
 import type { ActiveView } from './Sidebar';
 import { TrackRow } from './TrackRow';
@@ -17,6 +25,7 @@ interface AlbumViewProps {
   onSelectView: (view: ActiveView) => void;
   onToggleLike: (track: Track) => Promise<void>;
   onAddToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  onNotify?: (message: string) => void;
 }
 
 export function AlbumView({
@@ -26,12 +35,16 @@ export function AlbumView({
   onSelectView,
   onToggleLike,
   onAddToPlaylist,
+  onNotify,
 }: AlbumViewProps) {
   const [album, setAlbum] = useState<AlbumDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
+  const [savingAlbum, setSavingAlbum] = useState(false);
 
   const playQueue = usePlayerStore((s) => s.playQueue);
+  const addToQueue = usePlayerStore((s) => s.addToQueue);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
 
@@ -44,6 +57,7 @@ export function AlbumView({
       .then((res) => {
         if (active) {
           setAlbum(res);
+          setIsSaved(Boolean(res.saved));
         }
       })
       .catch((err) => {
@@ -62,8 +76,40 @@ export function AlbumView({
     };
   }, [browseId]);
 
+  const handleToggleSaveAlbum = async () => {
+    if (!album || savingAlbum) {
+      return;
+    }
+    setSavingAlbum(true);
+    try {
+      if (isSaved) {
+        await apiClient.unsaveAlbum(album.browseId);
+        setIsSaved(false);
+        onNotify?.(`Usunięto album „${album.title}” z zapisanych`);
+      } else {
+        await apiClient.saveAlbum(album.browseId);
+        setIsSaved(true);
+        onNotify?.(`Zapisano album „${album.title}” w Twojej bibliotece`);
+      }
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : 'Nie udało się zaktualizować zapisu albumu'
+      );
+    } finally {
+      setSavingAlbum(false);
+    }
+  };
+
   if (loading) {
-    return <div className="empty-state">Ładowanie albumu…</div>;
+    return (
+      <div className="rich-page">
+        <div className="skeleton-hero" />
+        <div className="skeleton-line" style={{ width: '38%' }} />
+        <div className="skeleton-line" />
+        <div className="skeleton-line" />
+        <div className="skeleton-line" />
+      </div>
+    );
   }
 
   if (error || !album) {
@@ -142,12 +188,41 @@ export function AlbumView({
       <div className="detail-actions">
         <button
           type="button"
-          className="circle-play-lg"
+          className="btn-primary"
+          style={{ width: 'auto', padding: '10px 20px', borderRadius: 999 }}
           disabled={tracks.length === 0}
-          title="Odtwórz album"
           onClick={() => void playQueue(tracks, 0)}
         >
-          <Play size={18} fill="currentColor" />
+          <Play size={16} fill="currentColor" /> Odtwórz album
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={savingAlbum}
+          onClick={() => void handleToggleSaveAlbum()}
+        >
+          {isSaved ? (
+            <>
+              <BookmarkCheck size={15} color="#6BA36B" /> Zapisano w bibliotece
+            </>
+          ) : (
+            <>
+              <BookmarkPlus size={15} /> {savingAlbum ? 'Zapisywanie…' : 'Zapisz album'}
+            </>
+          )}
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={tracks.length === 0}
+          onClick={() => {
+            for (const track of tracks) {
+              addToQueue(track);
+            }
+            onNotify?.(`Dodano album „${album.title}” (${tracks.length} utw.) do kolejki`);
+          }}
+        >
+          <ListPlus size={15} /> Dodaj do kolejki
         </button>
         <button
           type="button"

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { PlaylistSummary, Track } from '@sonus/shared';
-import { Disc3, Heart, Music, User as UserIcon } from 'lucide-react';
+import type { PlaylistSummary, SavedAlbum, Track } from '@sonus/shared';
+import { BookmarkCheck, Disc3, Heart, Music, Trash2, User as UserIcon } from 'lucide-react';
 import { apiClient } from '../lib/sonus';
 import type { ActiveView } from './Sidebar';
 
@@ -21,6 +21,7 @@ export function LibraryView({
 }: LibraryViewProps) {
   const [tab, setTab] = useState<LibraryTab>('playlists');
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [savedAlbums, setSavedAlbums] = useState<SavedAlbum[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -28,9 +29,15 @@ export function LibraryView({
     const load = async () => {
       setLoading(true);
       try {
-        const res = await apiClient.listTracks(undefined, 0, 100);
+        const [tracksRes, savedRes] = await Promise.all([
+          apiClient.listTracks(undefined, 0, 100).catch(() => null),
+          apiClient.listSavedAlbums().catch(() => [] as SavedAlbum[]),
+        ]);
         if (active) {
-          setTracks(res.items);
+          if (tracksRes) {
+            setTracks(tracksRes.items);
+          }
+          setSavedAlbums(savedRes);
         }
       } catch {
         // Ignore gracefully
@@ -45,6 +52,16 @@ export function LibraryView({
       active = false;
     };
   }, []);
+
+  const handleUnsaveAlbum = async (browseId: string) => {
+    setSavedAlbums((prev) => prev.filter((a) => a.browseId !== browseId));
+    try {
+      await apiClient.unsaveAlbum(browseId);
+    } catch {
+      const fresh = await apiClient.listSavedAlbums().catch(() => [] as SavedAlbum[]);
+      setSavedAlbums(fresh);
+    }
+  };
 
   const hydratedTracks = useMemo(
     () =>
@@ -203,39 +220,99 @@ export function LibraryView({
         <div className="library-list">
           {loading ? (
             <div className="empty-state">Ładowanie albumów...</div>
-          ) : albums.length === 0 ? (
+          ) : savedAlbums.length === 0 && albums.length === 0 ? (
             <div className="empty-state">
               <h3>Brak albumów w bibliotece</h3>
-              <p>Utwory zaimportowane lub wyszukane z metadanymi albumu pojawią się w tym widoku.</p>
+              <p>Otwórz dowolny album i kliknij „Zapisz album”, aby pojawił się tutaj.</p>
             </div>
           ) : (
-            albums.map(([albumName, data]) => (
-              <button
-                key={albumName}
-                type="button"
-                className="library-row"
-                onClick={() =>
-                  onSelectView({
-                    type: 'collection',
-                    kind: 'album',
-                    title: albumName,
-                    subtitle: `${data.artist} · ${data.tracks.length} ${data.tracks.length === 1 ? 'utwór' : 'utworów'}`,
-                    tracks: data.tracks,
-                  })
-                }
-              >
-                <div className="library-thumb">
-                  {data.coverUrl ? (
-                    <img src={data.coverUrl} alt={albumName} />
-                  ) : (
-                    <Disc3 size={18} />
+            <>
+              {savedAlbums.length > 0 && (
+                <>
+                  <div className="detail-kicker" style={{ padding: '4px 12px 2px' }}>
+                    ZAPISANE ALBUMY ({savedAlbums.length})
+                  </div>
+                  {savedAlbums.map((saved) => (
+                    <div
+                      key={saved.browseId}
+                      className="library-row"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() =>
+                        onSelectView({ type: 'album', browseId: saved.browseId })
+                      }
+                    >
+                      <div className="library-thumb">
+                        {saved.coverUrl ? (
+                          <img src={saved.coverUrl} alt={saved.title} />
+                        ) : (
+                          <Disc3 size={18} />
+                        )}
+                      </div>
+                      <div className="library-row-title">{saved.title}</div>
+                      <div className="library-row-type" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <BookmarkCheck size={13} color="#6BA36B" />
+                        <span>Album{saved.year ? ` · ${saved.year}` : ''}</span>
+                      </div>
+                      <div
+                        className="library-row-meta"
+                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}
+                      >
+                        <span>{saved.artist}</span>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 26, height: 26 }}
+                          title="Usuń z zapisanych albumów"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleUnsaveAlbum(saved.browseId);
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
+
+              {albums.length > 0 && (
+                <>
+                  {savedAlbums.length > 0 && (
+                    <div className="detail-kicker" style={{ padding: '14px 12px 2px' }}>
+                      Z TWOICH UTWORÓW
+                    </div>
                   )}
-                </div>
-                <div className="library-row-title">{albumName}</div>
-                <div className="library-row-type">Album</div>
-                <div className="library-row-meta">{data.artist}</div>
-              </button>
-            ))
+                  {albums.map(([albumName, data]) => (
+                    <button
+                      key={albumName}
+                      type="button"
+                      className="library-row"
+                      onClick={() =>
+                        onSelectView({
+                          type: 'collection',
+                          kind: 'album',
+                          title: albumName,
+                          subtitle: `${data.artist} · ${data.tracks.length} ${data.tracks.length === 1 ? 'utwór' : 'utworów'}`,
+                          tracks: data.tracks,
+                        })
+                      }
+                    >
+                      <div className="library-thumb">
+                        {data.coverUrl ? (
+                          <img src={data.coverUrl} alt={albumName} />
+                        ) : (
+                          <Disc3 size={18} />
+                        )}
+                      </div>
+                      <div className="library-row-title">{albumName}</div>
+                      <div className="library-row-type">Album</div>
+                      <div className="library-row-meta">{data.artist}</div>
+                    </button>
+                  ))}
+                </>
+              )}
+            </>
           )}
         </div>
       )}

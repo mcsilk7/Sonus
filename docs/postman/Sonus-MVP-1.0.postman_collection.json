@@ -2161,6 +2161,10 @@
                   "    } else if (body.singles && body.singles.length > 0) {",
                   "        pm.environment.set('albumBrowseId', body.singles[0].browseId);",
                   "    }",
+                  "});",
+                  "pm.test('Artist has topTracks array', function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.topTracks).to.be.an('array');",
                   "});"
                 ]
               }
@@ -2355,7 +2359,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
                   "pm.test('Popular playlists sections returned', function () {",
                   "    const data = pm.response.json();",
                   "    pm.expect(data.country).to.eql('PL');",
@@ -2363,7 +2367,7 @@
                   "    const firstPlaylist = data.sections.flatMap(s => s.playlists || [])[0];",
                   "    pm.expect(firstPlaylist).to.be.an('object');",
                   "    pm.expect(firstPlaylist.playlistId).to.be.a('string').and.not.empty;",
-                  "    pm.collectionVariables.set('explorePlaylistId', firstPlaylist.playlistId);",
+                  "    pm.environment.set('popularPlaylistId', firstPlaylist.playlistId);",
                   "});"
                 ]
               }
@@ -2371,18 +2375,15 @@
           ],
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              }
-            ],
+            "header": [],
             "url": {
-              "raw": "{{baseUrl}}/explore/popular-playlists?country=PL",
+              "raw": "{{baseUrl}}/api/v1/explore/popular-playlists?country=PL",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "explore",
                 "popular-playlists"
               ],
@@ -2403,7 +2404,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
                   "pm.test('Explore playlist tracks enriched with sonusId & isLiked', function () {",
                   "    const data = pm.response.json();",
                   "    pm.expect(data.playlistId).to.be.a('string').and.not.empty;",
@@ -2421,21 +2422,18 @@
           ],
           "request": {
             "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              }
-            ],
+            "header": [],
             "url": {
-              "raw": "{{baseUrl}}/explore/playlists/{{explorePlaylistId}}?limit=20",
+              "raw": "{{baseUrl}}/api/v1/explore/playlists/{{popularPlaylistId}}?limit=20",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "explore",
                 "playlists",
-                "{{explorePlaylistId}}"
+                "{{popularPlaylistId}}"
               ],
               "query": [
                 {
@@ -2454,13 +2452,13 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Status 201 Created', function () { pm.response.to.have.status(201); });",
                   "pm.test('Saved playlist contains persisted tracks', function () {",
                   "    const data = pm.response.json();",
                   "    pm.expect(data.id).to.be.a('string').and.not.empty;",
                   "    pm.expect(data.name).to.be.a('string').and.not.empty;",
                   "    pm.expect(data.tracks).to.be.an('array');",
-                  "    pm.collectionVariables.set('savedExplorePlaylistId', data.id);",
+                  "    pm.environment.set('savedExplorePlaylistId', data.id);",
                   "});"
                 ]
               }
@@ -2469,10 +2467,6 @@
           "request": {
             "method": "POST",
             "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              },
               {
                 "key": "Content-Type",
                 "value": "application/json"
@@ -2483,14 +2477,16 @@
               "raw": "{\n  \"isPublic\": false,\n  \"limit\": 15\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/explore/playlists/{{explorePlaylistId}}/save",
+              "raw": "{{baseUrl}}/api/v1/explore/playlists/{{popularPlaylistId}}/save",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "explore",
                 "playlists",
-                "{{explorePlaylistId}}",
+                "{{popularPlaylistId}}",
                 "save"
               ]
             }
@@ -2504,42 +2500,130 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 204 No Content', function () { pm.response.to.have.status(204); });"
+                  "pm.test('Status 204 No Content', function () { pm.response.to.have.status(204); });"
                 ]
               }
             }
           ],
           "request": {
             "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{accessToken}}"
-              }
-            ],
+            "header": [],
             "url": {
-              "raw": "{{baseUrl}}/playlists/{{savedExplorePlaylistId}}",
+              "raw": "{{baseUrl}}/api/v1/playlists/{{savedExplorePlaylistId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
+                "api",
+                "v1",
                 "playlists",
                 "{{savedExplorePlaylistId}}"
               ]
             }
           }
+        },
+        {
+          "name": "Save Album to Library",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Saved album returned', function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.browseId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(data.title).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/albums/{{albumBrowseId}}/save",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "albums",
+                "{{albumBrowseId}}",
+                "save"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Saved Albums",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Saved albums list contains album', function () {",
+                  "    const list = pm.response.json();",
+                  "    pm.expect(list).to.be.an('array').that.is.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/albums/saved",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "albums",
+                "saved"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unsave Album (Cleanup)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204 No Content', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/albums/{{albumBrowseId}}/save",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "albums",
+                "{{albumBrowseId}}",
+                "save"
+              ]
+            }
+          }
         }
       ]
-    }
-  ],
-  "variable": [
-    {
-      "key": "explorePlaylistId",
-      "value": ""
-    },
-    {
-      "key": "savedExplorePlaylistId",
-      "value": ""
     }
   ]
 }

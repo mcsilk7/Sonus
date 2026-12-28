@@ -8,15 +8,18 @@ import com.sonus.core.dto.explore.LyricsResponse;
 import com.sonus.core.dto.explore.MoodCategoriesResponse;
 import com.sonus.core.dto.explore.MoodPlaylistsResponse;
 import com.sonus.core.dto.explore.PopularPlaylistsResponse;
+import com.sonus.core.dto.explore.SavedAlbumResponse;
 import com.sonus.core.dto.explore.SaveExplorePlaylistRequest;
 import com.sonus.core.dto.playlist.PlaylistDetailResponse;
 import com.sonus.core.security.SonusUserDetails;
 import com.sonus.core.service.MetadataExploreService;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,12 +51,37 @@ public class MetadataExploreController {
         return ResponseEntity.ok(metadataExploreService.getArtist(principal.getUserId(), browseId));
     }
 
+    @GetMapping("/albums/saved")
+    public ResponseEntity<List<SavedAlbumResponse>> getSavedAlbums(
+            @AuthenticationPrincipal SonusUserDetails principal
+    ) {
+        return ResponseEntity.ok(metadataExploreService.getSavedAlbums(principal.getUserId()));
+    }
+
     @GetMapping("/albums/{browseId}")
     public ResponseEntity<AlbumDetailResponse> getAlbum(
             @AuthenticationPrincipal SonusUserDetails principal,
             @PathVariable String browseId
     ) {
         return ResponseEntity.ok(metadataExploreService.getAlbum(principal.getUserId(), browseId));
+    }
+
+    @PostMapping("/albums/{browseId}/save")
+    public ResponseEntity<SavedAlbumResponse> saveAlbum(
+            @AuthenticationPrincipal SonusUserDetails principal,
+            @PathVariable String browseId
+    ) {
+        SavedAlbumResponse saved = metadataExploreService.saveAlbum(principal.getUserId(), browseId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+
+    @DeleteMapping("/albums/{browseId}/save")
+    public ResponseEntity<Void> unsaveAlbum(
+            @AuthenticationPrincipal SonusUserDetails principal,
+            @PathVariable String browseId
+    ) {
+        metadataExploreService.unsaveAlbum(principal.getUserId(), browseId);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/explore/charts")

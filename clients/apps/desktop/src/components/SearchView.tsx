@@ -27,6 +27,8 @@ interface SearchViewProps {
   playlists: PlaylistSummary[];
   onToggleLike: (track: Track) => Promise<void>;
   onAddToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  onOpenArtist?: (browseId: string) => void;
+  onOpenAlbum?: (browseId: string) => void;
   results: Track[];
   setResults: Dispatch<SetStateAction<Track[]>>;
 }
@@ -36,6 +38,8 @@ export function SearchView({
   playlists,
   onToggleLike,
   onAddToPlaylist,
+  onOpenArtist,
+  onOpenAlbum,
   results,
   setResults,
 }: SearchViewProps) {
@@ -260,6 +264,16 @@ export function SearchView({
               onPlay={() => void playTrack(track, results)}
               onToggleLike={(t) => void onToggleLike(t)}
               onAddToPlaylist={(pid, tid) => void onAddToPlaylist(pid, tid)}
+              onOpenArtist={
+                track.artistBrowseId && onOpenArtist
+                  ? () => onOpenArtist(track.artistBrowseId!)
+                  : undefined
+              }
+              onOpenAlbum={
+                track.albumBrowseId && onOpenAlbum
+                  ? () => onOpenAlbum(track.albumBrowseId!)
+                  : undefined
+              }
             />
           ))}
         </div>

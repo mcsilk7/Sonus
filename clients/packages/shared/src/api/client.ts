@@ -22,8 +22,11 @@ import type {
   PlaybackResponse,
   PlaylistDetail,
   PlaylistSummary,
+  PopularPlaylistsResponse,
   RecordPlayRequest,
   RegisterRequest,
+  SavedAlbum,
+  SaveExplorePlaylistRequest,
   SearchResponse,
   SearchSuggestionsResponse,
   SourceProvider,
@@ -351,6 +354,22 @@ export class SonusApiClient {
     return this.request<AlbumDetailResponse>(`/albums/${encodeURIComponent(browseId)}`);
   }
 
+  async listSavedAlbums(): Promise<SavedAlbum[]> {
+    return this.request<SavedAlbum[]>('/albums/saved');
+  }
+
+  async saveAlbum(browseId: string): Promise<SavedAlbum> {
+    return this.request<SavedAlbum>(`/albums/${encodeURIComponent(browseId)}/save`, {
+      method: 'POST',
+    });
+  }
+
+  async unsaveAlbum(browseId: string): Promise<void> {
+    await this.request<void>(`/albums/${encodeURIComponent(browseId)}/save`, {
+      method: 'DELETE',
+    });
+  }
+
   async getExploreCharts(country = 'PL'): Promise<ExploreChartsResponse> {
     const params = new URLSearchParams({ country });
     return this.request<ExploreChartsResponse>(`/explore/charts?${params.toString()}`);
@@ -366,6 +385,13 @@ export class SonusApiClient {
     );
   }
 
+  async getPopularPlaylists(country = 'PL'): Promise<PopularPlaylistsResponse> {
+    const params = new URLSearchParams({ country });
+    return this.request<PopularPlaylistsResponse>(
+      `/explore/popular-playlists?${params.toString()}`
+    );
+  }
+
   async getExplorePlaylist(
     playlistId: string,
     limit = 50
@@ -373,6 +399,19 @@ export class SonusApiClient {
     const params = new URLSearchParams({ limit: String(limit) });
     return this.request<ExplorePlaylistDetailResponse>(
       `/explore/playlists/${encodeURIComponent(playlistId)}?${params.toString()}`
+    );
+  }
+
+  async saveExplorePlaylist(
+    playlistId: string,
+    payload: SaveExplorePlaylistRequest = {}
+  ): Promise<PlaylistDetail> {
+    return this.request<PlaylistDetail>(
+      `/explore/playlists/${encodeURIComponent(playlistId)}/save`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
     );
   }
 

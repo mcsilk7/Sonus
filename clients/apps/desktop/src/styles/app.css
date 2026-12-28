@@ -2951,6 +2951,90 @@ button:disabled {
   margin-bottom: 0;
 }
 
+.horizontal-carousel {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scroll-snap-type: x proximity;
+}
+
+.carousel-card {
+  flex: 0 0 176px;
+  width: 176px;
+  scroll-snap-align: start;
+}
+
+.explore-media-thumb {
+  position: relative;
+}
+
+.carousel-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(20, 19, 26, 0.84);
+  border: 1px solid rgba(255, 106, 61, 0.45);
+  color: #ff9166;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  max-width: calc(100% - 16px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.link-card-title {
+  text-align: left;
+  padding: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.link-card-title:hover {
+  color: var(--accent-soft);
+}
+
+.explore-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+@keyframes sonus-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+
+.skeleton-hero {
+  height: 180px;
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  animation: sonus-pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton-line {
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  animation: sonus-pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton-card {
+  flex: 0 0 176px;
+  height: 224px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  animation: sonus-pulse 1.4s ease-in-out infinite;
+}
+
+
 
 
 

@@ -17,6 +17,7 @@ import com.sonus.core.client.dto.FastApiPopularPlaylistsResponseDto;
 import com.sonus.core.client.dto.FastApiSearchTrackDto;
 import com.sonus.core.domain.entity.Playlist;
 import com.sonus.core.domain.entity.PlaylistTrack;
+import com.sonus.core.domain.entity.SavedAlbum;
 import com.sonus.core.domain.entity.Track;
 import com.sonus.core.domain.entity.User;
 import com.sonus.core.domain.enums.SourceProvider;
@@ -24,11 +25,13 @@ import com.sonus.core.dto.explore.AlbumDetailResponse;
 import com.sonus.core.dto.explore.ArtistDetailResponse;
 import com.sonus.core.dto.explore.LyricsResponse;
 import com.sonus.core.dto.explore.PopularPlaylistsResponse;
+import com.sonus.core.dto.explore.SavedAlbumResponse;
 import com.sonus.core.dto.explore.SaveExplorePlaylistRequest;
 import com.sonus.core.dto.playlist.PlaylistDetailResponse;
 import com.sonus.core.repository.LikedTrackRepository;
 import com.sonus.core.repository.PlaylistRepository;
 import com.sonus.core.repository.PlaylistTrackRepository;
+import com.sonus.core.repository.SavedAlbumRepository;
 import com.sonus.core.repository.TrackRepository;
 import com.sonus.core.repository.UserRepository;
 import java.time.Instant;
@@ -58,6 +61,8 @@ class MetadataExploreServiceTest {
     private PlaylistRepository playlistRepository;
     @Mock
     private PlaylistTrackRepository playlistTrackRepository;
+    @Mock
+    private SavedAlbumRepository savedAlbumRepository;
 
     private MetadataExploreService service;
 
@@ -69,7 +74,8 @@ class MetadataExploreServiceTest {
                 likedTrackRepository,
                 userRepository,
                 playlistRepository,
-                playlistTrackRepository
+                playlistTrackRepository,
+                savedAlbumRepository
         );
     }
 
@@ -343,5 +349,60 @@ class MetadataExploreServiceTest {
         assertThat(saved.tracks().get(0).track().liked()).isTrue();
         assertThat(saved.tracks().get(1).position()).isEqualTo(1);
         assertThat(saved.tracks().get(1).track().id()).isEqualTo(newTrackId);
+    }
+
+    @Test
+    void shouldSaveAndListUserAlbums() {
+        UUID userId = UUID.randomUUID();
+        UUID savedAlbumId = UUID.randomUUID();
+        UUID trackId = UUID.randomUUID();
+
+        User owner = new User("user@sonus.app", "sonus_fan", "hashed");
+        ReflectionTestUtils.setField(owner, "id", userId);
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(owner));
+        when(mediaEngineClient.getAlbum("MPREb_RAM")).thenReturn(
+                new FastApiAlbumDetailResponseDto(
+                        "MPREb_RAM",
+                        "Random Access Memories",
+                        "Daft Punk",
+                        "UC_DP",
+                        "2013",
+                        null,
+                        13,
+                        "74:24",
+                        "https://img/ram.jpg",
+                        List.of(new FastApiSearchTrackDto(
+                                null, SourceProvider.YOUTUBE, "vid-ram-1", "Give Life Back to Music",
+                                "Daft Punk", "UC_DP", "Random Access Memories", "MPREb_RAM", 275_000,
+                                "https://img/ram.jpg", null
+                        ))
+                )
+        );
+        when(trackRepository.findBySourceProviderAndExternalIdIn(eq(SourceProvider.YOUTUBE), anyCollection()))
+                .thenReturn(List.of());
+        when(trackRepository.saveAllAndFlush(anyIterable())).thenAnswer(invocation -> {
+            List<Track> savedTracks = invocation.getArgument(0);
+            for (Track t : savedTracks) {
+                ReflectionTestUtils.setField(t, "id", trackId);
+            }
+            return savedTracks;
+        });
+        when(savedAlbumRepository.findByUserIdAndBrowseId(userId, "MPREb_RAM")).thenReturn(Optional.empty());
+        when(savedAlbumRepository.save(any(SavedAlbum.class))).thenAnswer(invocation -> {
+            SavedAlbum album = invocation.getArgument(0);
+            ReflectionTestUtils.setField(album, "id", savedAlbumId);
+            ReflectionTestUtils.setField(album, "savedAt", Instant.now());
+            return album;
+        });
+
+        SavedAlbumResponse result = service.saveAlbum(userId, "MPREb_RAM");
+
+        assertThat(result.id()).isEqualTo(savedAlbumId);
+        assertThat(result.browseId()).isEqualTo("MPREb_RAM");
+        assertThat(result.title()).isEqualTo("Random Access Memories");
+        assertThat(result.artist()).isEqualTo("Daft Punk");
+        assertThat(result.year()).isEqualTo("2013");
+        assertThat(result.trackCount()).isEqualTo(13);
     }
 }

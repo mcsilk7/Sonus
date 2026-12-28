@@ -65,7 +65,15 @@ export function ArtistView({
   }, [browseId]);
 
   if (loading) {
-    return <div className="empty-state">Ładowanie profilu artysty…</div>;
+    return (
+      <div className="rich-page">
+        <div className="skeleton-hero" />
+        <div className="skeleton-line" style={{ width: '35%' }} />
+        <div className="skeleton-line" />
+        <div className="skeleton-line" />
+        <div className="skeleton-line" />
+      </div>
+    );
   }
 
   if (error || !artist) {
@@ -84,7 +92,9 @@ export function ArtistView({
     );
   }
 
-  const topTracks: Track[] = artist.topSongs.map((item) => {
+  const sourceTracks =
+    artist.topTracks && artist.topTracks.length > 0 ? artist.topTracks : artist.topSongs;
+  const topTracks: Track[] = sourceTracks.map((item) => {
     const base = unwrapEnrichedTrack(item);
     return {
       ...base,
@@ -120,12 +130,12 @@ export function ArtistView({
           <div className="detail-actions">
             <button
               type="button"
-              className="circle-play-lg"
+              className="btn-primary"
+              style={{ width: 'auto', padding: '10px 20px', borderRadius: 999 }}
               disabled={topTracks.length === 0}
-              title="Odtwórz top utwory"
               onClick={() => void playQueue(topTracks, 0)}
             >
-              <Play size={18} fill="currentColor" />
+              <Play size={16} fill="currentColor" /> Odtwórz popularne
             </button>
             <button
               type="button"
@@ -200,12 +210,12 @@ export function ArtistView({
       {artist.albums.length > 0 && (
         <section className="section-block">
           <h2 className="section-title">Albumy</h2>
-          <div className="explore-card-grid">
+          <div className="horizontal-carousel">
             {artist.albums.map((alb) => (
               <button
                 key={alb.browseId}
                 type="button"
-                className="explore-media-card"
+                className="explore-media-card carousel-card"
                 onClick={() => onSelectView({ type: 'album', browseId: alb.browseId })}
               >
                 <div className="explore-media-thumb">
@@ -229,12 +239,12 @@ export function ArtistView({
       {artist.singles.length > 0 && (
         <section className="section-block">
           <h2 className="section-title">Single i EP</h2>
-          <div className="explore-card-grid">
+          <div className="horizontal-carousel">
             {artist.singles.map((single) => (
               <button
                 key={single.browseId}
                 type="button"
-                className="explore-media-card"
+                className="explore-media-card carousel-card"
                 onClick={() => onSelectView({ type: 'album', browseId: single.browseId })}
               >
                 <div className="explore-media-thumb">
