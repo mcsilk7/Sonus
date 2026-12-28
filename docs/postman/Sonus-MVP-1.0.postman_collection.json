@@ -1568,6 +1568,278 @@
           }
         }
       ]
+    },
+    {
+      "name": "11. Rich Metadata & Explore (v1.4)",
+      "item": [
+        {
+          "name": "Search Suggestions (Autocomplete)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Suggestions array returned', function () {",
+                  "    pm.expect(body.query).to.eql('daft punk');",
+                  "    pm.expect(body.suggestions).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/search/suggestions?q=daft%20punk",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "search", "suggestions"],
+              "query": [{ "key": "q", "value": "daft punk" }]
+            }
+          }
+        },
+        {
+          "name": "Explore Charts (PL)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Charts enriched with sonusId and isLiked', function () {",
+                  "    pm.expect(body.country).to.eql('PL');",
+                  "    pm.expect(body.songs).to.be.an('array');",
+                  "    pm.expect(body.artists).to.be.an('array');",
+                  "    if (body.songs.length > 0) {",
+                  "        pm.expect(body.songs[0].sonusId).to.be.a('string').and.not.empty;",
+                  "        pm.expect(body.songs[0].isLiked).to.be.a('boolean');",
+                  "        pm.environment.set('chartTrackId', body.songs[0].sonusId);",
+                  "    }",
+                  "    if (body.artists.length > 0) {",
+                  "        pm.environment.set('artistBrowseId', body.artists[0].browseId);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/explore/charts?country=PL",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "explore", "charts"],
+              "query": [{ "key": "country", "value": "PL" }]
+            }
+          }
+        },
+        {
+          "name": "Get Track Lyrics (Synced / Plain)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Valid LyricsResponse schema', function () {",
+                  "    pm.expect(body.found).to.be.a('boolean');",
+                  "    pm.expect(body.hasTimestamps).to.be.a('boolean');",
+                  "    pm.expect(body.syncedLyrics).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tracks/{{chartTrackId}}/lyrics",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "tracks", "{{chartTrackId}}", "lyrics"]
+            }
+          }
+        },
+        {
+          "name": "Get Artist Detail (with Enriched Top Songs)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Artist detail populated', function () {",
+                  "    pm.expect(body.name).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.topSongs).to.be.an('array');",
+                  "    pm.expect(body.albums).to.be.an('array');",
+                  "    if (body.albums.length > 0) {",
+                  "        pm.environment.set('albumBrowseId', body.albums[0].browseId);",
+                  "    } else if (body.singles && body.singles.length > 0) {",
+                  "        pm.environment.set('albumBrowseId', body.singles[0].browseId);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/artists/{{artistBrowseId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "artists", "{{artistBrowseId}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Album Detail (with Enriched Tracks)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Album detail & tracks enriched', function () {",
+                  "    pm.expect(body.title).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.tracks).to.be.an('array');",
+                  "    if (body.tracks.length > 0) {",
+                  "        pm.expect(body.tracks[0].sonusId).to.be.a('string').and.not.empty;",
+                  "        pm.expect(body.tracks[0].isLiked).to.be.a('boolean');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/albums/{{albumBrowseId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "albums", "{{albumBrowseId}}"]
+            }
+          }
+        },
+        {
+          "name": "Explore Mood Categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Mood sections returned', function () {",
+                  "    pm.expect(body.sections).to.be.an('array').and.not.empty;",
+                  "    const firstItem = body.sections[0].items[0];",
+                  "    pm.expect(firstItem.params).to.be.a('string').and.not.empty;",
+                  "    pm.environment.set('moodParams', firstItem.params);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/explore/moods",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "explore", "moods"]
+            }
+          }
+        },
+        {
+          "name": "Explore Mood Playlists",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Mood playlists returned', function () {",
+                  "    pm.expect(body.playlists).to.be.an('array');",
+                  "    if (body.playlists.length > 0) {",
+                  "        pm.environment.set('explorePlaylistId', body.playlists[0].playlistId);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/explore/moods/{{moodParams}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "explore", "moods", "{{moodParams}}"]
+            }
+          }
+        },
+        {
+          "name": "Explore Playlist Tracks (Enriched)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Playlist tracks enriched with sonusId', function () {",
+                  "    pm.expect(body.title).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.tracks).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/explore/playlists/{{explorePlaylistId}}?limit=25",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "explore", "playlists", "{{explorePlaylistId}}"],
+              "query": [{ "key": "limit", "value": "25" }]
+            }
+          }
+        }
+      ]
     }
   ]
 }

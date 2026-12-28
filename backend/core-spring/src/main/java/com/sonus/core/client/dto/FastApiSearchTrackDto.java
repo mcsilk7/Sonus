@@ -9,7 +9,9 @@ public record FastApiSearchTrackDto(
         String externalId,
         String title,
         String artist,
+        String artistBrowseId,
         String album,
+        String albumBrowseId,
         Integer durationMs,
         String coverUrl,
         String sourceUrl

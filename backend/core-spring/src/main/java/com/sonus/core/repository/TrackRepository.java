@@ -2,6 +2,8 @@ package com.sonus.core.repository;
 
 import com.sonus.core.domain.entity.Track;
 import com.sonus.core.domain.enums.SourceProvider;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -13,6 +15,8 @@ import org.springframework.data.repository.query.Param;
 public interface TrackRepository extends JpaRepository<Track, UUID> {
 
     Optional<Track> findBySourceProviderAndExternalId(SourceProvider sourceProvider, String externalId);
+
+    List<Track> findBySourceProviderAndExternalIdIn(SourceProvider sourceProvider, Collection<String> externalIds);
 
     @Query("""
             SELECT t FROM Track t

@@ -511,6 +511,228 @@
           }
         }
       ]
+    },
+    {
+      "name": "05. Internal Metadata & Explore (v1.4)",
+      "item": [
+        {
+          "name": "Internal Search Suggestions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Suggestions list returned', function () {",
+                  "    pm.expect(pm.response.json().suggestions).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/search/suggestions?q=daft%20punk",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "search", "suggestions"],
+              "query": [{ "key": "q", "value": "daft punk" }]
+            }
+          }
+        },
+        {
+          "name": "Internal Explore Charts (PL)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('Charts populated', function () {",
+                  "    pm.expect(body.country).to.eql('PL');",
+                  "    pm.expect(body.songs).to.be.an('array');",
+                  "    if (body.songs.length > 0) pm.environment.set('chartVideoId', body.songs[0].externalId);",
+                  "    if (body.artists && body.artists.length > 0) pm.environment.set('artistBrowseId', body.artists[0].browseId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/explore/charts?country=PL",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "explore", "charts"],
+              "query": [{ "key": "country", "value": "PL" }]
+            }
+          }
+        },
+        {
+          "name": "Internal Track Lyrics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Lyrics schema valid', function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.found).to.be.a('boolean');",
+                  "    pm.expect(body.syncedLyrics).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/tracks/{{chartVideoId}}/lyrics",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "tracks", "{{chartVideoId}}", "lyrics"]
+            }
+          }
+        },
+        {
+          "name": "Internal Artist Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('Artist detail returned', function () {",
+                  "    pm.expect(body.name).to.be.a('string').and.not.empty;",
+                  "    if (body.albums && body.albums.length > 0) pm.environment.set('albumBrowseId', body.albums[0].browseId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/artists/{{artistBrowseId}}",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "artists", "{{artistBrowseId}}"]
+            }
+          }
+        },
+        {
+          "name": "Internal Album Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Album tracks returned', function () {",
+                  "    pm.expect(pm.response.json().tracks).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/albums/{{albumBrowseId}}",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "albums", "{{albumBrowseId}}"]
+            }
+          }
+        },
+        {
+          "name": "Internal Explore Mood Categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const body = pm.response.json();",
+                  "pm.test('Mood categories populated', function () {",
+                  "    pm.expect(body.sections).to.be.an('array').and.not.empty;",
+                  "    pm.environment.set('moodParams', body.sections[0].items[0].params);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/explore/moods",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "explore", "moods"]
+            }
+          }
+        },
+        {
+          "name": "Internal Explore Mood Playlists",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Playlists returned', function () {",
+                  "    pm.expect(pm.response.json().playlists).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-Internal-Api-Key", "value": "{{internalApiKey}}" }],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/explore/moods/{{moodParams}}",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "explore", "moods", "{{moodParams}}"]
+            }
+          }
+        },
+        {
+          "name": "Internal Explore Missing API Key (Negative -> 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{mediaBaseUrl}}/internal/explore/moods",
+              "host": ["{{mediaBaseUrl}}"],
+              "path": ["internal", "explore", "moods"]
+            }
+          }
+        }
+      ]
     }
   ]
 }

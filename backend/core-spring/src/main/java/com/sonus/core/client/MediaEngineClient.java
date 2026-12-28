@@ -1,10 +1,18 @@
 package com.sonus.core.client;
 
+import com.sonus.core.client.dto.FastApiAlbumDetailResponseDto;
+import com.sonus.core.client.dto.FastApiArtistDetailResponseDto;
 import com.sonus.core.client.dto.FastApiAutoplayRecommendationsResponseDto;
 import com.sonus.core.client.dto.FastApiAutoplayRequestDto;
+import com.sonus.core.client.dto.FastApiExploreChartsResponseDto;
+import com.sonus.core.client.dto.FastApiExplorePlaylistDetailResponseDto;
 import com.sonus.core.client.dto.FastApiHomeRecommendationsResponseDto;
+import com.sonus.core.client.dto.FastApiLyricsResponseDto;
+import com.sonus.core.client.dto.FastApiMoodCategoriesResponseDto;
+import com.sonus.core.client.dto.FastApiMoodPlaylistsResponseDto;
 import com.sonus.core.client.dto.FastApiPresignResponseDto;
 import com.sonus.core.client.dto.FastApiSearchResponseDto;
+import com.sonus.core.client.dto.FastApiSearchSuggestionsResponseDto;
 import com.sonus.core.config.MediaClientConfig;
 import com.sonus.core.config.SonusProperties;
 import com.sonus.core.domain.enums.SourceProvider;
@@ -186,6 +194,212 @@ public class MediaEngineClient {
             );
         } catch (RestClientException ex) {
             throw new UpstreamServiceException("Media engine autoplay service is unreachable", ex);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Rich Metadata & Explore (v1.4)
+    // -------------------------------------------------------------------------
+
+    public FastApiLyricsResponseDto getLyrics(String externalId) {
+        try {
+            FastApiLyricsResponseDto response = restClient.get()
+                    .uri("/internal/tracks/{externalId}/lyrics", externalId)
+                    .retrieve()
+                    .body(FastApiLyricsResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty lyrics response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw new UpstreamServiceException(
+                    "Media engine lyrics failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine lyrics service is unreachable", ex);
+        }
+    }
+
+    public FastApiLyricsResponseDto searchLyricsByMetadata(String artist, String title) {
+        try {
+            FastApiLyricsResponseDto response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/internal/tracks/lyrics/search")
+                            .queryParam("artist", artist != null ? artist : "")
+                            .queryParam("title", title)
+                            .build())
+                    .retrieve()
+                    .body(FastApiLyricsResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty lyrics search response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw new UpstreamServiceException(
+                    "Media engine lyrics search failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine lyrics service is unreachable", ex);
+        }
+    }
+
+    public FastApiSearchSuggestionsResponseDto getSearchSuggestions(String query) {
+        try {
+            FastApiSearchSuggestionsResponseDto response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/internal/search/suggestions")
+                            .queryParam("q", query)
+                            .build())
+                    .retrieve()
+                    .body(FastApiSearchSuggestionsResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty suggestions response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw new UpstreamServiceException(
+                    "Media engine suggestions failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine suggestions service is unreachable", ex);
+        }
+    }
+
+    public FastApiArtistDetailResponseDto getArtist(String browseId) {
+        try {
+            FastApiArtistDetailResponseDto response = restClient.get()
+                    .uri("/internal/artists/{browseId}", browseId)
+                    .retrieve()
+                    .body(FastApiArtistDetailResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty artist response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                throw new ResourceNotFoundException("Artist not found: " + browseId);
+            }
+            throw new UpstreamServiceException(
+                    "Media engine artist lookup failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine artist service is unreachable", ex);
+        }
+    }
+
+    public FastApiAlbumDetailResponseDto getAlbum(String browseId) {
+        try {
+            FastApiAlbumDetailResponseDto response = restClient.get()
+                    .uri("/internal/albums/{browseId}", browseId)
+                    .retrieve()
+                    .body(FastApiAlbumDetailResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty album response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                throw new ResourceNotFoundException("Album not found: " + browseId);
+            }
+            throw new UpstreamServiceException(
+                    "Media engine album lookup failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine album service is unreachable", ex);
+        }
+    }
+
+    public FastApiExploreChartsResponseDto getExploreCharts(String country) {
+        try {
+            FastApiExploreChartsResponseDto response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/internal/explore/charts")
+                            .queryParam("country", country)
+                            .build())
+                    .retrieve()
+                    .body(FastApiExploreChartsResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty charts response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw new UpstreamServiceException(
+                    "Media engine charts lookup failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine charts service is unreachable", ex);
+        }
+    }
+
+    public FastApiMoodCategoriesResponseDto getExploreMoods() {
+        try {
+            FastApiMoodCategoriesResponseDto response = restClient.get()
+                    .uri("/internal/explore/moods")
+                    .retrieve()
+                    .body(FastApiMoodCategoriesResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty moods response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw new UpstreamServiceException(
+                    "Media engine moods lookup failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine moods service is unreachable", ex);
+        }
+    }
+
+    public FastApiMoodPlaylistsResponseDto getExploreMoodPlaylists(String params) {
+        try {
+            FastApiMoodPlaylistsResponseDto response = restClient.get()
+                    .uri("/internal/explore/moods/{params}", params)
+                    .retrieve()
+                    .body(FastApiMoodPlaylistsResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty mood playlists response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw new UpstreamServiceException(
+                    "Media engine mood playlists failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine mood playlists service is unreachable", ex);
+        }
+    }
+
+    public FastApiExplorePlaylistDetailResponseDto getExplorePlaylist(String playlistId, int limit) {
+        try {
+            FastApiExplorePlaylistDetailResponseDto response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/internal/explore/playlists/{playlistId}")
+                            .queryParam("limit", limit)
+                            .build(playlistId))
+                    .retrieve()
+                    .body(FastApiExplorePlaylistDetailResponseDto.class);
+            if (response == null) {
+                throw new UpstreamServiceException("Media engine returned an empty explore playlist response");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                throw new ResourceNotFoundException("Explore playlist not found: " + playlistId);
+            }
+            throw new UpstreamServiceException(
+                    "Media engine explore playlist failed with HTTP " + ex.getStatusCode().value(),
+                    ex
+            );
+        } catch (RestClientException ex) {
+            throw new UpstreamServiceException("Media engine explore playlist service is unreachable", ex);
         }
     }
 }
