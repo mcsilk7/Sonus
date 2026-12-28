@@ -17,7 +17,7 @@
       "backgroundColor": "#14131A",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#14131A"
+        "backgroundColor": "#FF6A3D"
       },
       "permissions": [
         "android.permission.INTERNET",
