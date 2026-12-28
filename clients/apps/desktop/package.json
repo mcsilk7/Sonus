@@ -1,6 +1,9 @@
 {
   "name": "@sonus/desktop",
   "version": "1.0.0",
+  "description": "Sonus — self-hosted music streaming desktop client",
+  "author": "Sonus <sonus@mcsilk7.local>",
+  "homepage": "https://github.com/mcsilk7/Sonus",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
