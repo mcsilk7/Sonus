@@ -261,6 +261,11 @@ export function App(): React.JSX.Element {
   }, [isAuthenticated, isEffectiveOffline, loadUserLibrary]);
 
   useEffect(() => {
+    // Never start local TrackPlayer audio when controlling a TV or remote Sonus device
+    if (mobileConnectStore.getState().isRemoteMode()) {
+      void TrackPlayer.pause().catch(() => {});
+      return;
+    }
     if (localCurrentTrack && resolvedAudioUrl) {
       const { positionMs, autoPlay } = consumePendingLocalResume();
       void loadAndPlayNativeTrack(localCurrentTrack, resolvedAudioUrl, positionMs, autoPlay);
@@ -270,6 +275,10 @@ export function App(): React.JSX.Element {
 
   useEffect(() => {
     if (!localCurrentTrack || !resolvedAudioUrl || isNativeTrackLoading()) {
+      return;
+    }
+    if (mobileConnectStore.getState().isRemoteMode()) {
+      void TrackPlayer.pause().catch(() => {});
       return;
     }
     if (localIsPlaying) {

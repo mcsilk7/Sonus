@@ -33,8 +33,8 @@
       "bundleIdentifier": "com.sonus.mobile",
       "infoPlist": {
         "UIBackgroundModes": ["audio"],
-        "NSLocalNetworkUsageDescription": "Sonus wykorzystuje sieć lokalną Wi-Fi do wykrywania urządzeń Sonus Connect i zdalnego sterowania odtwarzaniem.",
-        "NSBonjourServices": ["_sonus._tcp"]
+        "NSLocalNetworkUsageDescription": "Sonus wykorzystuje sieć lokalną Wi-Fi do wykrywania telewizorów (Chromecast, DLNA) oraz urządzeń Sonus Connect.",
+        "NSBonjourServices": ["_googlecast._tcp", "_CC1AD845._googlecast._tcp"]
       }
     },
     "plugins": [
@@ -46,7 +46,15 @@
             "kotlinVersion": "1.9.24"
           }
         }
-      ]
+      ],
+      [
+        "react-native-google-cast",
+        {
+          "androidReceiverAppId": "CC1AD845",
+          "iosReceiverAppId": "CC1AD845"
+        }
+      ],
+      "./plugins/withSonusDlna"
     ]
   }
 }

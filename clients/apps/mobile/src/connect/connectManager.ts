@@ -15,6 +15,12 @@ import {
 import { useStore } from 'zustand';
 import { mobileApiClient, mobilePlayerStore } from '../lib/sonus';
 import { loadAndPlayNativeTrack } from '../player/trackPlayerService';
+import { MobileDlnaController } from './dlnaController';
+import {
+  MobileGoogleCastBridge,
+  type MobileCastMediaPayload,
+  type MobileTvPlaybackUpdate,
+} from './googleCastBridge';
 import { MobileMdnsScanner } from './mdnsScanner';
 
 const DEVICE_ID_STORAGE_KEY = 'sonus.mobile.connect.deviceId';
@@ -23,6 +29,8 @@ const STATE_PUBLISH_INTERVAL_MS = 1000;
 
 export const mobileConnectStore = createConnectStore();
 export const mobileMdnsScanner = new MobileMdnsScanner();
+export const mobileGoogleCastBridge = new MobileGoogleCastBridge();
+export const mobileDlnaController = new MobileDlnaController();
 
 export function useMobileConnectStore<T>(selector: (state: ConnectState) => T): T {
   return useStore(mobileConnectStore, selector);
@@ -35,6 +43,12 @@ let appStateSub: NativeEventSubscription | null = null;
 let playerSub: (() => void) | null = null;
 let publishTimer: ReturnType<typeof setInterval> | null = null;
 
+// Separate caches so Google Cast SDK, mDNS Chromecast, and DLNA SSDP merge cleanly without duplicates
+let googleCastDevices: ConnectDevice[] = [];
+let mdnsCastDevices: ConnectDevice[] = [];
+let dlnaDevices: ConnectDevice[] = [];
+
+let lastCastDispatch: { deviceId: string; trackId: string; at: number } | null = null;
 let pendingLocalResumePositionMs: number | null = null;
 let pendingLocalResumeAutoPlay = true;
 
@@ -47,6 +61,38 @@ export function consumePendingLocalResume(): {
   pendingLocalResumePositionMs = null;
   pendingLocalResumeAutoPlay = true;
   return { positionMs, autoPlay };
+}
+
+function syncMergedLocalCastDevices(): void {
+  const merged: ConnectDevice[] = [];
+  const seenHosts = new Set<string>();
+  const seenNames = new Set<string>();
+
+  // 1. Native Google Cast SDK devices take precedence over raw mDNS entries
+  for (const dev of googleCastDevices) {
+    merged.push(dev);
+    if (dev.host) {
+      seenHosts.add(`cc:${dev.host}`);
+    }
+    seenNames.add(`cc:${dev.deviceName.toLowerCase()}`);
+  }
+
+  // 2. mDNS Chromecast fallback entries (when Cast SDK hasn't reported the device yet)
+  for (const dev of mdnsCastDevices) {
+    const hostKey = dev.host ? `cc:${dev.host}` : null;
+    const nameKey = `cc:${dev.deviceName.toLowerCase()}`;
+    if ((hostKey && seenHosts.has(hostKey)) || seenNames.has(nameKey)) {
+      continue;
+    }
+    merged.push(dev);
+  }
+
+  // 3. DLNA / UPnP Smart TVs (Samsung, LG, Sony, etc.)
+  for (const dev of dlnaDevices) {
+    merged.push(dev);
+  }
+
+  mobileConnectStore.getState().setLocalCastDevices(merged);
 }
 
 async function getOrCreateDeviceId(): Promise<string> {
@@ -141,6 +187,148 @@ function publishLocalState(isActive?: boolean): void {
   });
 }
 
+function applyTvPlaybackUpdate(update: MobileTvPlaybackUpdate): void {
+  const activeTv = mobileConnectStore.getState().activeCastDevice;
+  if (!activeTv) {
+    return;
+  }
+  const local = mobilePlayerStore.getState();
+  mobileConnectStore.getState().applyRemotePlaybackState({
+    deviceId: activeTv.deviceId,
+    isActive: true,
+    isPlaying: update.isPlaying,
+    currentTrack: local.currentTrack,
+    positionMs: update.positionMs,
+    durationMs: update.durationMs || local.durationMs || local.currentTrack?.durationMs || 0,
+    volume: update.volume,
+    queue: local.queue,
+    currentIndex: local.currentIndex,
+    repeatMode: local.repeatMode,
+    shuffle: local.shuffle,
+    autoplayEnabled: local.autoplayEnabled,
+    updatedAt: Date.now(),
+  });
+}
+
+async function resolveCastMediaForTrack(
+  track: Track,
+  positionMs: number
+): Promise<MobileCastMediaPayload> {
+  let castUrl: string;
+  let title = track.title;
+  let artist = track.artist;
+  let coverUrl: string | null = track.coverUrl ?? null;
+  let mimeType: string | null = 'audio/mpeg';
+  let durationMs = track.durationMs ?? 0;
+  let authToken: string | null = null;
+
+  try {
+    const castInfo = await mobileApiClient.createCastUrl(track.id, 'mp3');
+    castUrl = castInfo.castUrl;
+    title = castInfo.title;
+    artist = castInfo.artist;
+    coverUrl = castInfo.coverUrl;
+    mimeType = castInfo.mimeType;
+    durationMs = castInfo.durationMs || durationMs;
+  } catch {
+    // Fallback if server hasn't deployed /cast-url yet
+    const playback = await mobileApiClient.resolvePlayback(track.id);
+    castUrl = mobileApiClient.resolveAudioSourceUrl(playback);
+    mimeType = playback.mimeType || 'audio/mpeg';
+    if (playback.mode !== 'PRESIGNED_URL') {
+      const tokens = await mobileApiClient.getStoredTokens();
+      authToken = tokens?.accessToken ?? null;
+    }
+  }
+
+  return {
+    url: castUrl,
+    title,
+    artist,
+    album: track.album ?? null,
+    coverUrl,
+    mimeType,
+    durationMs,
+    positionMs,
+    authToken,
+  };
+}
+
+async function castTrackToTv(
+  device: ConnectDevice,
+  track: Track,
+  positionMs: number,
+  allowDuplicate = false
+): Promise<void> {
+  const now = Date.now();
+  if (
+    !allowDuplicate &&
+    lastCastDispatch &&
+    lastCastDispatch.deviceId === device.deviceId &&
+    lastCastDispatch.trackId === track.id &&
+    now - lastCastDispatch.at < 1500
+  ) {
+    return;
+  }
+  lastCastDispatch = { deviceId: device.deviceId, trackId: track.id, at: now };
+
+  // Pause local TrackPlayer immediately so only the TV plays
+  mobilePlayerStore.getState().setIsPlaying(false);
+  await TrackPlayer.pause().catch(() => {});
+
+  const media = await resolveCastMediaForTrack(track, positionMs);
+
+  // Stop any previous TV session of a different protocol
+  const prevCast = mobileConnectStore.getState().activeCastDevice;
+  if (prevCast && prevCast.deviceId !== device.deviceId) {
+    if (prevCast.type === 'CHROMECAST') {
+      await mobileGoogleCastBridge.stopCasting();
+    } else if (prevCast.type === 'DLNA') {
+      await mobileDlnaController.stop();
+    }
+  }
+
+  if (device.type === 'CHROMECAST') {
+    await mobileGoogleCastBridge.castToDevice(device, media);
+  } else if (device.type === 'DLNA') {
+    await mobileDlnaController.castToDevice(device.deviceId, media);
+  }
+
+  mobileConnectStore.getState().setActiveCastDevice(device);
+  applyTvPlaybackUpdate({
+    isPlaying: true,
+    positionMs,
+    durationMs: media.durationMs ?? track.durationMs ?? 0,
+    volume: mobileConnectStore.getState().remotePlaybackState?.volume ?? 0.85,
+  });
+}
+
+async function handleTvTrackEnded(): Promise<void> {
+  const activeTv = mobileConnectStore.getState().activeCastDevice;
+  if (!activeTv) {
+    return;
+  }
+  const beforeTrack = mobilePlayerStore.getState().currentTrack;
+  const repeat = mobilePlayerStore.getState().repeatMode;
+
+  if (repeat === 'ONE' && beforeTrack) {
+    await castTrackToTv(activeTv, beforeTrack, 0, true).catch(() => {});
+    return;
+  }
+
+  await mobilePlayerStore.getState().handleTrackEnded();
+  const after = mobilePlayerStore.getState();
+  // Keep local TrackPlayer paused while TV plays the next track
+  after.setIsPlaying(false);
+  await TrackPlayer.pause().catch(() => {});
+
+  if (after.currentTrack && after.currentTrack.id !== beforeTrack?.id) {
+    await castTrackToTv(activeTv, after.currentTrack, 0).catch(() => {});
+  } else if (after.currentTrack && repeat === 'ALL') {
+    await castTrackToTv(activeTv, after.currentTrack, 0, true).catch(() => {});
+  }
+}
+
 async function handleIncomingCommand(cmd: ConnectCommandMessage): Promise<void> {
   if (selfDeviceId && cmd.targetDeviceId && cmd.targetDeviceId !== selfDeviceId) {
     return;
@@ -151,6 +339,17 @@ async function handleIncomingCommand(cmd: ConnectCommandMessage): Promise<void> 
 
   switch (cmd.action) {
     case 'TRANSFER_PLAYBACK': {
+      // Stop any active local TV cast before taking playback on this phone
+      const prevCast = mobileConnectStore.getState().activeCastDevice;
+      if (prevCast) {
+        if (prevCast.type === 'CHROMECAST') {
+          await mobileGoogleCastBridge.stopCasting();
+        } else if (prevCast.type === 'DLNA') {
+          await mobileDlnaController.stop();
+        }
+        mobileConnectStore.getState().setActiveCastDevice(null);
+      }
+
       const queue = Array.isArray(payload.queue) ? (payload.queue as Track[]) : [];
       const track = (payload.currentTrack as Track | null) ?? null;
       const currentIndex =
@@ -171,7 +370,6 @@ async function handleIncomingCommand(cmd: ConnectCommandMessage): Promise<void> 
       if (selfDeviceId) {
         mobileConnectStore.getState().setActiveDeviceId(selfDeviceId);
       }
-      mobileConnectStore.getState().setActiveCastDevice(null);
 
       const targetQueue = queue.length > 0 ? queue : track ? [track] : [];
       if (targetQueue.length > 0) {
@@ -334,6 +532,7 @@ export async function startSonusConnect(userId: string, username?: string): Prom
 
   const trustedDeviceIds = await loadTrustedDeviceIds();
 
+  // 1. Spring WebSocket (STOMP) for Sonus <-> Sonus
   const client = new StompConnectClient(mobileApiClient, {
     onStatusChange: (status) => {
       mobileConnectStore.getState().setConnectionStatus(status);
@@ -362,13 +561,56 @@ export async function startSonusConnect(userId: string, username?: string): Prom
     trustedDeviceIds,
   });
 
-  // Start local Google Cast mDNS discovery (ready for Krok 4 native casting)
+  // 2. Native Google Cast SDK (Chromecast / Android TV / Google TV / Nest speakers)
+  mobileGoogleCastBridge.start({
+    onDevicesUpdated: (devices) => {
+      googleCastDevices = devices;
+      syncMergedLocalCastDevices();
+    },
+    onSessionConnected: (device) => {
+      mobileConnectStore.getState().setActiveCastDevice(device);
+    },
+    onSessionDisconnected: () => {
+      if (mobileConnectStore.getState().activeCastDevice?.type === 'CHROMECAST') {
+        mobileConnectStore.getState().setActiveCastDevice(null);
+      }
+    },
+    onPlaybackUpdate: (update) => {
+      applyTvPlaybackUpdate(update);
+    },
+    onTrackEnded: () => {
+      void handleTvTrackEnded();
+    },
+  });
+
+  // 3. Local mDNS `_googlecast._tcp` fallback scanner
   mobileMdnsScanner.start({
     onDeviceFound: (device) => {
-      mobileConnectStore.getState().upsertLocalCastDevice(device);
+      const idx = mdnsCastDevices.findIndex((d) => d.deviceId === device.deviceId);
+      if (idx >= 0) {
+        mdnsCastDevices[idx] = device;
+      } else {
+        mdnsCastDevices = [...mdnsCastDevices, device];
+      }
+      syncMergedLocalCastDevices();
     },
     onDeviceRemoved: (id) => {
-      mobileConnectStore.getState().removeLocalCastDevice(id);
+      mdnsCastDevices = mdnsCastDevices.filter((d) => d.deviceId !== id);
+      syncMergedLocalCastDevices();
+    },
+  });
+
+  // 4. Native DLNA / UPnP (SSDP + AVTransport SOAP) for Samsung / LG / Sony Smart TVs
+  mobileDlnaController.start({
+    onDevicesUpdated: (devices) => {
+      dlnaDevices = devices;
+      syncMergedLocalCastDevices();
+    },
+    onPlaybackUpdate: (update) => {
+      applyTvPlaybackUpdate(update);
+    },
+    onTrackEnded: () => {
+      void handleTvTrackEnded();
     },
   });
 
@@ -376,6 +618,8 @@ export async function startSonusConnect(userId: string, username?: string): Prom
   appStateSub = AppState.addEventListener('change', (nextState) => {
     if (nextState === 'active') {
       stompClient?.reconnectNow();
+      void mobileDlnaController.scanOnce();
+      mobileGoogleCastBridge.refreshDiscovery();
     }
   });
 
@@ -423,6 +667,11 @@ export function stopSonusConnect(): void {
     publishTimer = null;
   }
   mobileMdnsScanner.stop();
+  mobileGoogleCastBridge.stop();
+  mobileDlnaController.dispose();
+  googleCastDevices = [];
+  mdnsCastDevices = [];
+  dlnaDevices = [];
   stompClient?.stop();
   stompClient = null;
   mobileConnectStore.getState().reset();
@@ -430,13 +679,22 @@ export function stopSonusConnect(): void {
 
 export function refreshAllDevices(): void {
   stompClient?.reconnectNow();
+  mobileGoogleCastBridge.refreshDiscovery();
+  void mobileDlnaController.scanOnce();
   if (mobileMdnsScanner.isNativeAvailable()) {
     mobileMdnsScanner.start({
       onDeviceFound: (device) => {
-        mobileConnectStore.getState().upsertLocalCastDevice(device);
+        const idx = mdnsCastDevices.findIndex((d) => d.deviceId === device.deviceId);
+        if (idx >= 0) {
+          mdnsCastDevices[idx] = device;
+        } else {
+          mdnsCastDevices = [...mdnsCastDevices, device];
+        }
+        syncMergedLocalCastDevices();
       },
       onDeviceRemoved: (id) => {
-        mobileConnectStore.getState().removeLocalCastDevice(id);
+        mdnsCastDevices = mdnsCastDevices.filter((d) => d.deviceId !== id);
+        syncMergedLocalCastDevices();
       },
     });
   }
@@ -447,6 +705,140 @@ export function sendRemoteCommand(
   payload: Record<string, unknown> = {}
 ): void {
   const state = mobileConnectStore.getState();
+  const activeTv = state.activeCastDevice;
+
+  // Direct TV pilot commands (Chromecast or DLNA)
+  if (activeTv) {
+    void (async () => {
+      try {
+        switch (action) {
+          case 'PAUSE':
+            if (activeTv.type === 'CHROMECAST') {
+              await mobileGoogleCastBridge.pause();
+            } else {
+              await mobileDlnaController.pause();
+            }
+            applyTvPlaybackUpdate({
+              isPlaying: false,
+              positionMs: state.remotePlaybackState?.positionMs ?? 0,
+              durationMs: state.remotePlaybackState?.durationMs ?? 0,
+              volume: state.remotePlaybackState?.volume ?? 0.85,
+            });
+            break;
+
+          case 'RESUME':
+            if (activeTv.type === 'CHROMECAST') {
+              await mobileGoogleCastBridge.resume();
+            } else {
+              await mobileDlnaController.resume();
+            }
+            applyTvPlaybackUpdate({
+              isPlaying: true,
+              positionMs: state.remotePlaybackState?.positionMs ?? 0,
+              durationMs: state.remotePlaybackState?.durationMs ?? 0,
+              volume: state.remotePlaybackState?.volume ?? 0.85,
+            });
+            break;
+
+          case 'SEEK':
+            if (typeof payload.positionMs === 'number') {
+              const clamped = Math.max(0, Math.round(payload.positionMs));
+              if (activeTv.type === 'CHROMECAST') {
+                await mobileGoogleCastBridge.seek(clamped);
+              } else {
+                await mobileDlnaController.seek(clamped);
+              }
+              applyTvPlaybackUpdate({
+                isPlaying: state.remotePlaybackState?.isPlaying ?? true,
+                positionMs: clamped,
+                durationMs: state.remotePlaybackState?.durationMs ?? 0,
+                volume: state.remotePlaybackState?.volume ?? 0.85,
+              });
+            }
+            break;
+
+          case 'SET_VOLUME':
+            if (typeof payload.volume === 'number') {
+              const clamped = Math.max(0, Math.min(1, payload.volume));
+              if (activeTv.type === 'CHROMECAST') {
+                await mobileGoogleCastBridge.setVolume(clamped);
+              } else {
+                await mobileDlnaController.setVolume(clamped);
+              }
+              applyTvPlaybackUpdate({
+                isPlaying: state.remotePlaybackState?.isPlaying ?? true,
+                positionMs: state.remotePlaybackState?.positionMs ?? 0,
+                durationMs: state.remotePlaybackState?.durationMs ?? 0,
+                volume: clamped,
+              });
+            }
+            break;
+
+          case 'NEXT': {
+            await mobilePlayerStore.getState().nextTrack(true);
+            mobilePlayerStore.getState().setIsPlaying(false);
+            await TrackPlayer.pause().catch(() => {});
+            const next = mobilePlayerStore.getState().currentTrack;
+            if (next) {
+              await castTrackToTv(activeTv, next, 0);
+            }
+            break;
+          }
+
+          case 'PREV': {
+            await mobilePlayerStore.getState().previousTrack();
+            mobilePlayerStore.getState().setIsPlaying(false);
+            await TrackPlayer.pause().catch(() => {});
+            const prev = mobilePlayerStore.getState().currentTrack;
+            if (prev) {
+              await castTrackToTv(activeTv, prev, 0);
+            }
+            break;
+          }
+
+          case 'PLAY_TRACK': {
+            const track = payload.track as Track | undefined;
+            const posMs = typeof payload.positionMs === 'number' ? payload.positionMs : 0;
+            const queue = Array.isArray(payload.queue) ? (payload.queue as Track[]) : null;
+            if (track) {
+              const cur = mobilePlayerStore.getState();
+              const nextQueue = queue && queue.length > 0 ? queue : cur.queue;
+              const foundIdx = nextQueue.findIndex((t) => t.id === track.id);
+              mobilePlayerStore.setState({
+                queue: nextQueue.length > 0 ? nextQueue : [track],
+                currentTrack: track,
+                currentIndex: foundIdx >= 0 ? foundIdx : 0,
+                isPlaying: false,
+              });
+              await castTrackToTv(activeTv, track, posMs);
+            }
+            break;
+          }
+
+          case 'SYNC_QUEUE': {
+            if (Array.isArray(payload.queue)) {
+              const queue = payload.queue as Track[];
+              const idx = typeof payload.currentIndex === 'number' ? payload.currentIndex : 0;
+              mobilePlayerStore.setState({ queue, currentIndex: idx });
+            }
+            break;
+          }
+
+          default:
+            break;
+        }
+      } catch (err) {
+        mobileConnectStore
+          .getState()
+          .setNotice(
+            err instanceof Error ? err.message : 'Błąd sterowania odtwarzaniem na TV.'
+          );
+      }
+    })();
+    return;
+  }
+
+  // Sonus <-> Sonus STOMP command
   const targetId = state.activeDeviceId;
   if (targetId && targetId !== state.selfDeviceId) {
     stompClient?.sendCommand(targetId, action, payload);
@@ -454,13 +846,59 @@ export function sendRemoteCommand(
 }
 
 /**
- * Switches playback back to this phone seamlessly at the exact remote positionMs.
+ * Switches playback back to this phone seamlessly at the exact remote/TV positionMs.
  */
 export async function handoffBackToPhone(): Promise<void> {
   const state = mobileConnectStore.getState();
   const remote = state.remotePlaybackState;
-  const prevTargetId = state.activeDeviceId;
+  const activeTv = state.activeCastDevice;
 
+  if (activeTv) {
+    const tvPosMs = remote?.positionMs ?? 0;
+    const tvWasPlaying = remote?.isPlaying !== false;
+    if (activeTv.type === 'CHROMECAST') {
+      await mobileGoogleCastBridge.stopCasting();
+    } else if (activeTv.type === 'DLNA') {
+      await mobileDlnaController.stop();
+    }
+    mobileConnectStore.getState().setActiveCastDevice(null);
+
+    const localPlayer = mobilePlayerStore.getState();
+    const targetTrack = remote?.currentTrack ?? localPlayer.currentTrack;
+    if (targetTrack) {
+      const targetQueue =
+        localPlayer.queue.length > 0 ? localPlayer.queue : [targetTrack];
+      const foundIdx = targetQueue.findIndex((t) => t.id === targetTrack.id);
+      const startIdx = foundIdx >= 0 ? foundIdx : 0;
+      const prevUrl = localPlayer.resolvedAudioUrl;
+      pendingLocalResumePositionMs = Math.max(0, Math.round(tvPosMs));
+      pendingLocalResumeAutoPlay = tvWasPlaying;
+
+      await localPlayer.playQueue(targetQueue, startIdx);
+      const after = mobilePlayerStore.getState();
+      if (!tvWasPlaying) {
+        after.setIsPlaying(false);
+      }
+      if (
+        after.currentTrack &&
+        after.resolvedAudioUrl &&
+        after.resolvedAudioUrl === prevUrl &&
+        pendingLocalResumePositionMs !== null
+      ) {
+        const { positionMs, autoPlay } = consumePendingLocalResume();
+        await loadAndPlayNativeTrack(
+          after.currentTrack,
+          after.resolvedAudioUrl,
+          positionMs,
+          autoPlay
+        );
+      }
+    }
+    publishLocalState(tvWasPlaying);
+    return;
+  }
+
+  const prevTargetId = state.activeDeviceId;
   if (prevTargetId && prevTargetId !== state.selfDeviceId) {
     stompClient?.sendCommand(prevTargetId, 'PAUSE', {
       reason: 'TRANSFERRED_TO_ANOTHER_DEVICE',
@@ -468,7 +906,6 @@ export async function handoffBackToPhone(): Promise<void> {
     });
   }
 
-  mobileConnectStore.getState().setActiveCastDevice(null);
   if (state.selfDeviceId) {
     mobileConnectStore.getState().setActiveDeviceId(state.selfDeviceId);
   }
@@ -494,8 +931,7 @@ export async function handoffBackToPhone(): Promise<void> {
 }
 
 /**
- * Selects any device from the unified "Odtwarzaj na" list.
- * Transfers playback seamlessly with exact positionMs and pauses local audio immediately.
+ * Selects any device from the unified "Odtwarzaj na" list (This Phone, Desktop/Mobile Sonus, Chromecast, DLNA TV).
  */
 export async function selectConnectDevice(device: ConnectDevice): Promise<void> {
   const state = mobileConnectStore.getState();
@@ -504,17 +940,90 @@ export async function selectConnectDevice(device: ConnectDevice): Promise<void> 
     return;
   }
 
-  // Native TV Cast (Chromecast / DLNA) on Mobile will be connected in Krok 4
+  const localPlayer = mobilePlayerStore.getState();
+  const isCurrentlyRemote = state.isRemoteMode();
+  const activeTrack = isCurrentlyRemote
+    ? (state.remotePlaybackState?.currentTrack ?? localPlayer.currentTrack)
+    : localPlayer.currentTrack;
+
+  let activePositionMs = isCurrentlyRemote
+    ? (state.remotePlaybackState?.positionMs ?? 0)
+    : localPlayer.positionMs;
+
+  if (!isCurrentlyRemote) {
+    try {
+      const prog = await TrackPlayer.getProgress();
+      if (Number.isFinite(prog.position) && prog.position > 0) {
+        activePositionMs = Math.round(prog.position * 1000);
+      }
+    } catch {
+      // Fallback to store positionMs
+    }
+  }
+
+  // Chromecast / DLNA Smart TV directly from phone
   if (device.type === 'CHROMECAST' || device.type === 'DLNA') {
-    mobileConnectStore
-      .getState()
-      .setNotice('Bezpośrednie przesyłanie na TV z telefonu zostanie uruchomione w kolejnym etapie.');
+    if (!activeTrack) {
+      mobileConnectStore
+        .getState()
+        .setNotice('Najpierw wybierz utwór do odtworzenia na telewizorze.');
+      return;
+    }
+
+    // Pause any other remote Sonus device first
+    if (
+      !state.activeCastDevice &&
+      state.activeDeviceId &&
+      state.activeDeviceId !== state.selfDeviceId
+    ) {
+      stompClient?.sendCommand(state.activeDeviceId, 'PAUSE', {
+        reason: 'TRANSFERRED_TO_ANOTHER_DEVICE',
+        newActiveDeviceId: device.deviceId,
+      });
+    }
+
+    // Ensure local queue has the active track for seamless auto-next on TV
+    if (localPlayer.queue.length === 0 || !localPlayer.currentTrack) {
+      const fallbackQueue =
+        state.remotePlaybackState?.queue && state.remotePlaybackState.queue.length > 0
+          ? state.remotePlaybackState.queue
+          : [activeTrack];
+      const idx = Math.max(0, fallbackQueue.findIndex((t) => t.id === activeTrack.id));
+      mobilePlayerStore.setState({
+        queue: fallbackQueue,
+        currentTrack: activeTrack,
+        currentIndex: idx,
+        isPlaying: false,
+      });
+    }
+
+    try {
+      await castTrackToTv(device, activeTrack, activePositionMs);
+    } catch (err) {
+      mobileConnectStore
+        .getState()
+        .setNotice(
+          err instanceof Error
+            ? err.message
+            : `Nie udało się połączyć z „${device.deviceName}”.`
+        );
+    }
     return;
   }
 
   // Transfer playback to another Sonus device (e.g. Desktop)
-  const localPlayer = mobilePlayerStore.getState();
+  if (state.activeCastDevice) {
+    if (state.activeCastDevice.type === 'CHROMECAST') {
+      await mobileGoogleCastBridge.stopCasting();
+    } else if (state.activeCastDevice.type === 'DLNA') {
+      await mobileDlnaController.stop();
+    }
+    mobileConnectStore.getState().setActiveCastDevice(null);
+  }
+
   const snapshot = await buildLocalPlaybackSnapshot(true);
+  snapshot.positionMs = activePositionMs;
+  snapshot.isPlaying = true;
 
   localPlayer.setIsPlaying(false);
   await TrackPlayer.pause().catch(() => {});
@@ -524,7 +1033,7 @@ export async function selectConnectDevice(device: ConnectDevice): Promise<void> 
 }
 
 /**
- * Plays a track either locally or on the active remote Sonus device.
+ * Plays a track either locally or on the active remote Sonus / Cast / DLNA device.
  */
 export async function playTrackSmart(
   track: Track,
@@ -554,7 +1063,7 @@ export async function playTrackSmart(
 }
 
 /**
- * Plays a queue either locally or on the active remote Sonus device.
+ * Plays a queue either locally or on the active remote Sonus / Cast / DLNA device.
  */
 export async function playQueueSmart(
   tracks: Track[],
