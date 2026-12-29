@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.internal import router as internal_router
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.db import TrackRecord
 from app.models.schemas import SourceProvider
 
@@ -47,7 +47,9 @@ def test_cast_compat_mp3_stream_supports_http_range(tmp_path: Path) -> None:
     )
 
     app = FastAPI()
-    app.state.settings = Settings(internal_api_key="test-key")
+    test_settings = Settings(internal_api_key="test-key")
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.state.settings = test_settings
     app.state.media_service = _StubMediaService(track, mp3_file)
     app.state.http_client = None
     app.include_router(internal_router)
