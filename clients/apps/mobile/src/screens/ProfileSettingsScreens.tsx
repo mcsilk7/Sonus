@@ -132,9 +132,12 @@ export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React
   const cycleRepeatMode = useMobilePlayerStore((s) => s.cycleRepeatMode);
   const toggleAutoplay = useMobilePlayerStore((s) => s.toggleAutoplay);
 
-  const connectMode = useMobileConnectStore((s) => s.mode);
-  const connectStatus = useMobileConnectStore((s) => s.status);
-  const isSonusConnectActive = connectMode === 'remote' || connectStatus === 'connected';
+  const activeDeviceId = useMobileConnectStore((s) => s.activeDeviceId);
+  const selfDeviceId = useMobileConnectStore((s) => s.selfDeviceId);
+  const activeCastDevice = useMobileConnectStore((s) => s.activeCastDevice);
+  const isSonusConnectActive = Boolean(
+    activeCastDevice || (activeDeviceId && selfDeviceId && activeDeviceId !== selfDeviceId)
+  );
 
   const isOnline = useMobileOfflineStore((s) => s.isOnline);
   const manualOfflineMode = useMobileOfflineStore((s) => s.manualOfflineMode);

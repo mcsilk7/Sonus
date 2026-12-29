@@ -21,7 +21,7 @@ import {
 } from '@sonus/shared';
 import {
   handoffBackToPhone,
-  mobileConnectClient,
+  sendRemoteCommand,
   useMobileConnectStore,
 } from '../connect/connectManager';
 import {
@@ -76,9 +76,11 @@ export function PlayerScreen({
   const cycleRepeatMode = useMobilePlayerStore((s) => s.cycleRepeatMode);
   const toggleAutoplay = useMobilePlayerStore((s) => s.toggleAutoplay);
 
-  const connectMode = useMobileConnectStore((s) => s.mode);
-  const receiverName = useMobileConnectStore((s) => s.receiverName);
-  const remoteState = useMobileConnectStore((s) => s.remoteState);
+  const activeDeviceId = useMobileConnectStore((s) => s.activeDeviceId);
+  const selfDeviceId = useMobileConnectStore((s) => s.selfDeviceId);
+  const activeCastDevice = useMobileConnectStore((s) => s.activeCastDevice);
+  const sonusDevices = useMobileConnectStore((s) => s.sonusDevices);
+  const remoteState = useMobileConnectStore((s) => s.remotePlaybackState);
 
   const isOnline = useMobileOfflineStore((s) => s.isOnline);
   const manualOfflineMode = useMobileOfflineStore((s) => s.manualOfflineMode);
@@ -90,7 +92,13 @@ export function PlayerScreen({
   const resolvedAudioUrl = useMobilePlayerStore((s) => s.resolvedAudioUrl);
 
   const isEffectiveOffline = !isOnline || manualOfflineMode;
-  const isRemote = connectMode === 'remote';
+  const isRemote = Boolean(
+    activeCastDevice || (activeDeviceId && selfDeviceId && activeDeviceId !== selfDeviceId)
+  );
+  const activeRemoteDevice = activeCastDevice
+    ?? sonusDevices.find((d) => d.deviceId === activeDeviceId)
+    ?? null;
+  const receiverName = activeRemoteDevice?.deviceName ?? null;
 
   const [activePanel, setActivePanel] = useState<'cover' | 'lyrics' | 'queue'>('cover');
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
@@ -173,7 +181,7 @@ export function PlayerScreen({
     const clampedRatio = Math.max(0, Math.min(1, locationX / barWidth));
     const targetMs = Math.round(clampedRatio * durationMs);
     if (isRemote) {
-      mobileConnectClient.seek(targetMs);
+      sendRemoteCommand('SEEK', { positionMs: targetMs });
     } else {
       void TrackPlayer.seekTo(targetMs / 1000);
     }
@@ -181,16 +189,12 @@ export function PlayerScreen({
 
   const handleVolumePress = (locationX: number) => {
     const nextVol = Math.max(0, Math.min(1, locationX / volBarWidth));
-    mobileConnectClient.setVolume(Math.round(nextVol * 100) / 100);
+    sendRemoteCommand('SET_VOLUME', { volume: Math.round(nextVol * 100) / 100 });
   };
 
   const handlePlayPausePress = () => {
     if (isRemote) {
-      if (isPlaying) {
-        mobileConnectClient.pause();
-      } else {
-        mobileConnectClient.resume();
-      }
+      sendRemoteCommand(isPlaying ? 'PAUSE' : 'RESUME');
       return;
     }
     togglePlayPause();
@@ -198,7 +202,7 @@ export function PlayerScreen({
 
   const handlePrevPress = () => {
     if (isRemote) {
-      mobileConnectClient.prev();
+      sendRemoteCommand('PREV');
       return;
     }
     void previousTrack();
@@ -206,7 +210,7 @@ export function PlayerScreen({
 
   const handleNextPress = () => {
     if (isRemote) {
-      mobileConnectClient.next();
+      sendRemoteCommand('NEXT');
       return;
     }
     void nextTrack(true);
@@ -214,22 +218,18 @@ export function PlayerScreen({
 
   const handleSelectQueueItem = (item: Track, index: number) => {
     if (isRemote) {
-      mobileConnectClient.playTrack(item.id, 0, item);
+      sendRemoteCommand('PLAY_TRACK', { trackId: item.id, positionMs: 0, track: item });
       return;
     }
     void playIndex(index, true);
   };
-
-  const activeCastDevice = isRemote ? (remoteState?.activeCastDevice ?? null) : null;
 
   const remoteBanner = isRemote ? (
     <View style={styles.remoteBanner}>
       <View style={styles.remoteBannerTop}>
         <View style={styles.remoteDot} />
         <Text style={styles.remoteBannerTitle} numberOfLines={1}>
-          {activeCastDevice
-            ? `Odtwarzanie na TV: ${activeCastDevice.name}`
-            : `Odtwarzanie na: ${receiverName || 'Komputer'}`}
+          {`Odtwarzanie na: ${receiverName || 'Urządzenie'}`}
         </Text>
       </View>
       <TouchableOpacity
@@ -393,7 +393,7 @@ export function PlayerScreen({
                       ]}
                       onPress={() => {
                         if (isRemote) {
-                          mobileConnectClient.seek(line.startTimeMs);
+                          sendRemoteCommand('SEEK', { positionMs: line.startTimeMs });
                         } else {
                           void TrackPlayer.seekTo(line.startTimeMs / 1000);
                         }
@@ -654,7 +654,9 @@ export function PlayerScreen({
                 <TouchableOpacity
                   style={styles.volStepBtn}
                   onPress={() =>
-                    mobileConnectClient.setVolume(Math.max(0, remoteVolume - 0.1))
+                    sendRemoteCommand('SET_VOLUME', {
+                      volume: Math.max(0, Math.round((remoteVolume - 0.1) * 100) / 100),
+                    })
                   }
                 >
                   <Text style={styles.volIcon}>🔈</Text>
@@ -677,7 +679,9 @@ export function PlayerScreen({
                 <TouchableOpacity
                   style={styles.volStepBtn}
                   onPress={() =>
-                    mobileConnectClient.setVolume(Math.min(1, remoteVolume + 0.1))
+                    sendRemoteCommand('SET_VOLUME', {
+                      volume: Math.min(1, Math.round((remoteVolume + 0.1) * 100) / 100),
+                    })
                   }
                 >
                   <Text style={styles.volIcon}>🔊</Text>

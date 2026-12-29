@@ -86,6 +86,18 @@ export interface DownloadResponse {
   expiresInSeconds: number | null;
 }
 
+export interface CastUrlResponse {
+  trackId: string;
+  castUrl: string;
+  coverUrl: string | null;
+  title: string;
+  artist: string;
+  album: string | null;
+  durationMs: number;
+  mimeType: string;
+  expiresInSeconds: number;
+}
+
 export interface OfflineHistoryEntry {
   trackId: string;
   listenedMs: number;

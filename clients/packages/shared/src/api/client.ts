@@ -6,6 +6,7 @@ import type {
   AuthTokens,
   AutoplayRecommendationsResponse,
   AutoplayRequest,
+  CastUrlResponse,
   CreatePlaylistRequest,
   DownloadResponse,
   ExploreChartsResponse,
@@ -96,6 +97,18 @@ export class SonusApiClient {
 
   getBaseUrl(): string {
     return this.baseUrl;
+  }
+
+  getOriginUrl(): string {
+    return this.originUrl;
+  }
+
+  /**
+   * Builds the WebSocket endpoint URL for Spring STOMP Sonus Connect (`/ws/connect`).
+   */
+  getConnectWebSocketUrl(): string {
+    const wsOrigin = this.originUrl.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+    return `${wsOrigin}/ws/connect`;
   }
 
   setBaseUrl(nextBaseUrl: string): void {
@@ -216,6 +229,27 @@ export class SonusApiClient {
 
   async resolveDownload(trackId: string): Promise<DownloadResponse> {
     return this.request<DownloadResponse>(`/tracks/${trackId}/download`);
+  }
+
+  async createCastUrl(
+    trackId: string,
+    compat: 'mp3' | 'original' = 'mp3'
+  ): Promise<CastUrlResponse> {
+    const params = new URLSearchParams({ compat });
+    return this.request<CastUrlResponse>(`/tracks/${trackId}/cast-url?${params.toString()}`, {
+      method: 'POST',
+    });
+  }
+
+  async getConnectDevices(): Promise<unknown> {
+    return this.request<unknown>('/connect/devices');
+  }
+
+  async trustConnectDevice(deviceId: string, trusted = true): Promise<unknown> {
+    return this.request<unknown>('/connect/trust', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId, trusted }),
+    });
   }
 
   // ---------------------------------------------------------------------------

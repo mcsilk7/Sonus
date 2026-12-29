@@ -20,7 +20,7 @@ import { QueueDrawer } from './components/QueueDrawer';
 import { SearchView } from './components/SearchView';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar, type ActiveView } from './components/Sidebar';
-import { useSonusConnectReceiver } from './hooks/useSonusConnectReceiver';
+import { useSonusConnect } from './hooks/useSonusConnect';
 import {
   apiClient,
   offlineStore,
@@ -66,15 +66,9 @@ export function App() {
     }, 3000);
   }, []);
 
-  const connectReceiver = useSonusConnectReceiver(
-    isAuthenticated,
-    user?.id ?? null,
-    showToast
-  );
+  const connect = useSonusConnect(isAuthenticated, user?.id ?? null, showToast);
 
-  const isSonusConnectActive = Boolean(
-    connectReceiver.status?.connectedController || connectReceiver.activeCastDevice
-  );
+  const isSonusConnectActive = connect.isRemoteMode;
 
   // Hydrate offline metadata BEFORE auth bootstrap so cachedUser is available offline
   useEffect(() => {
@@ -399,15 +393,13 @@ export function App() {
           {activeView.type === 'player' && (
             <NowPlayingView
               initialTab={activeView.tab ?? 'queue'}
-              activeCastDevice={connectReceiver.activeCastDevice}
-              isPlayingOnPhone={connectReceiver.isPlayingOnPhone}
-              phoneDeviceName={connectReceiver.status?.connectedController?.deviceName ?? null}
-              phonePlaybackState={connectReceiver.phonePlaybackState}
+              activeConnectDevice={connect.activeDevice}
+              isRemoteMode={connect.isRemoteMode}
+              remotePlaybackState={connect.remotePlaybackState}
               onBack={togglePlayerView}
               onToggleLike={handleToggleLike}
-              onStopCasting={connectReceiver.stopCasting}
-              onReclaimFromPhone={connectReceiver.reclaimFromPhone}
-              onSendPhoneCommand={connectReceiver.sendPhoneCommand}
+              onReclaimToThisDevice={connect.reclaimToThisDevice}
+              onSendRemoteCommand={connect.sendRemoteCommand}
               onGoToLibrary={() => navigateToView({ type: 'library' })}
               onOpenArtist={(browseId) => navigateToView({ type: 'artist', browseId })}
               onOpenAlbum={(browseId) => navigateToView({ type: 'album', browseId })}
@@ -520,23 +512,14 @@ export function App() {
         onOpenArtist={(browseId) => navigateToView({ type: 'artist', browseId })}
         onToggleQueue={() => setQueueOpen((prev) => !prev)}
         onToggleLike={handleToggleLike}
-        connectAvailable={connectReceiver.isAvailable}
-        connectStatus={connectReceiver.status}
-        activeCastDevice={connectReceiver.activeCastDevice}
-        isPlayingOnPhone={connectReceiver.isPlayingOnPhone}
-        phonePlaybackState={connectReceiver.phonePlaybackState}
-        onSetDiscoverable={connectReceiver.setDiscoverable}
-        onDisconnectController={connectReceiver.disconnectController}
-        onRefreshDevices={connectReceiver.refreshDevices}
-        onCastToDevice={connectReceiver.castToDevice}
-        onCastPause={connectReceiver.castPause}
-        onCastResume={connectReceiver.castResume}
-        onCastSeek={connectReceiver.castSeek}
-        onCastSetVolume={connectReceiver.castSetVolume}
-        onStopCasting={connectReceiver.stopCasting}
-        onHandoffToPhone={connectReceiver.handoffToPhone}
-        onReclaimFromPhone={connectReceiver.reclaimFromPhone}
-        onSendPhoneCommand={connectReceiver.sendPhoneCommand}
+        connectDevices={connect.devices}
+        activeConnectDevice={connect.activeDevice}
+        isRemoteMode={connect.isRemoteMode}
+        remotePlaybackState={connect.remotePlaybackState}
+        onSelectDevice={connect.selectDevice}
+        onRefreshDevices={connect.refreshDevices}
+        onSendRemoteCommand={connect.sendRemoteCommand}
+        onReclaimToThisDevice={connect.reclaimToThisDevice}
       />
     </div>
   );

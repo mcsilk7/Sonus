@@ -1,16 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
+import { AppState, Platform, type NativeEventSubscription } from 'react-native';
 import TrackPlayer from 'react-native-track-player';
 import {
   createConnectStore,
-  SONUS_CONNECT_DEFAULT_PORT,
-  SonusConnectClient,
-  type ConnectPlatform,
+  StompConnectClient,
+  type ConnectCommandAction,
+  type ConnectCommandMessage,
+  type ConnectDevice,
   type ConnectState,
-  type ControllerCommandMessage,
-  type DiscoveredDevice,
-  type HandoffToControllerMessage,
-  type RemotePlaybackState,
+  type PlaybackStateSnapshot,
+  type RepeatMode,
   type Track,
 } from '@sonus/shared';
 import { useStore } from 'zustand';
@@ -19,21 +18,25 @@ import { loadAndPlayNativeTrack } from '../player/trackPlayerService';
 import { MobileMdnsScanner } from './mdnsScanner';
 
 const DEVICE_ID_STORAGE_KEY = 'sonus.mobile.connect.deviceId';
-const AUTO_CONNECT_POLL_MS = 12_000;
-const CONTROLLER_SYNC_INTERVAL_MS = 1000;
+const TRUSTED_DEVICES_STORAGE_KEY = 'sonus.mobile.connect.trustedDevices';
+const STATE_PUBLISH_INTERVAL_MS = 1000;
+
+export const mobileConnectStore = createConnectStore();
+export const mobileMdnsScanner = new MobileMdnsScanner();
+
+export function useMobileConnectStore<T>(selector: (state: ConnectState) => T): T {
+  return useStore(mobileConnectStore, selector);
+}
+
+let stompClient: StompConnectClient | null = null;
+let selfDeviceId: string | null = null;
+let selfDeviceName = Platform.OS === 'ios' ? 'Sonus iPhone' : 'Sonus Android';
+let appStateSub: NativeEventSubscription | null = null;
+let playerSub: (() => void) | null = null;
+let publishTimer: ReturnType<typeof setInterval> | null = null;
 
 let pendingLocalResumePositionMs: number | null = null;
 let pendingLocalResumeAutoPlay = true;
-
-let autoConnectActive = false;
-let autoConnectUserId: string | null = null;
-let autoConnectUsername: string | undefined;
-let autoConnectInFlight = false;
-let autoConnectUnsubscribe: (() => void) | null = null;
-let autoConnectTimer: ReturnType<typeof setInterval> | null = null;
-let controllerSyncTimer: ReturnType<typeof setInterval> | null = null;
-let controllerPlayerUnsub: (() => void) | null = null;
-let bidirectionalWired = false;
 
 export function consumePendingLocalResume(): {
   positionMs: number;
@@ -46,100 +49,53 @@ export function consumePendingLocalResume(): {
   return { positionMs, autoPlay };
 }
 
-export const mobileConnectStore = createConnectStore();
-
-export const mobileConnectClient = new SonusConnectClient({
-  store: mobileConnectStore,
-});
-
-export const mobileMdnsScanner = new MobileMdnsScanner();
-
-export function useMobileConnectStore<T>(selector: (state: ConnectState) => T): T {
-  return useStore(mobileConnectStore, selector);
-}
-
 async function getOrCreateDeviceId(): Promise<string> {
+  if (selfDeviceId) {
+    return selfDeviceId;
+  }
   try {
     const existing = await AsyncStorage.getItem(DEVICE_ID_STORAGE_KEY);
     if (existing && existing.trim().length > 0) {
-      return existing;
+      selfDeviceId = existing.trim();
+      return selfDeviceId;
     }
     const generated = `mobile-${Platform.OS}-${Date.now().toString(36)}-${Math.random()
       .toString(36)
       .slice(2, 8)}`;
     await AsyncStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
+    selfDeviceId = generated;
     return generated;
   } catch {
-    return `mobile-${Platform.OS}-${Date.now().toString(36)}`;
+    const fallback = `mobile-${Platform.OS}-${Date.now().toString(36)}`;
+    selfDeviceId = fallback;
+    return fallback;
   }
 }
 
-function getApiServerHost(): string | null {
+async function loadTrustedDeviceIds(): Promise<string[]> {
   try {
-    const baseUrl = mobileApiClient.getBaseUrl();
-    const match = baseUrl.match(/^https?:\/\/([^/:?#]+)/i);
-    const host = match?.[1]?.trim();
-    if (!host) {
-      return null;
+    const raw = await AsyncStorage.getItem(TRUSTED_DEVICES_STORAGE_KEY);
+    if (!raw) {
+      return [];
     }
-    return host;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-export function startMdnsDiscovery(silent = false): boolean {
-  const store = mobileConnectStore.getState();
-  if (!silent) {
-    store.clearDiscoveredDevices(true);
-  }
-  return mobileMdnsScanner.start({
-    onStart: () => mobileConnectStore.getState().setScanning(true),
-    onStop: () => mobileConnectStore.getState().setScanning(false),
-    onDeviceFound: (device) => mobileConnectStore.getState().upsertDiscoveredDevice(device),
-    onDeviceRemoved: (id) => mobileConnectStore.getState().removeDiscoveredDevice(id),
-    onError: (msg) => {
-      if (!silent) {
-        mobileConnectStore.getState().setError(msg);
-      }
-    },
-  });
-}
-
-export function stopMdnsDiscovery(): void {
-  mobileMdnsScanner.stop();
-  mobileConnectStore.getState().setScanning(false);
-}
-
-export function isAutoConnectRunning(): boolean {
-  return autoConnectActive;
-}
-
-export function setAutoConnectEnabled(
-  enabled: boolean,
-  userId?: string,
-  username?: string
-): void {
-  if (!enabled) {
-    stopAutoConnect();
-    return;
-  }
-  const targetUserId = userId ?? autoConnectUserId;
-  if (targetUserId) {
-    startAutoConnect(targetUserId, username ?? autoConnectUsername);
+async function saveTrustedDeviceIds(ids: string[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(TRUSTED_DEVICES_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage errors
   }
 }
 
-export function refreshAllDevices(): void {
-  if (mobileMdnsScanner.isNativeAvailable()) {
-    startMdnsDiscovery(false);
-  }
-  if (mobileConnectClient.isSocketLinked()) {
-    mobileConnectClient.refreshRemoteDevices();
-  }
-}
-
-async function buildLocalControllerSnapshot(): Promise<RemotePlaybackState> {
+async function buildLocalPlaybackSnapshot(
+  isActive: boolean
+): Promise<Omit<PlaybackStateSnapshot, 'deviceId'>> {
   const s = mobilePlayerStore.getState();
   let positionMs = s.positionMs;
   let durationMs = s.durationMs || s.currentTrack?.durationMs || 0;
@@ -156,6 +112,7 @@ async function buildLocalControllerSnapshot(): Promise<RemotePlaybackState> {
   }
 
   return {
+    isActive,
     isPlaying: s.isPlaying,
     currentTrack: s.currentTrack,
     positionMs,
@@ -170,231 +127,261 @@ async function buildLocalControllerSnapshot(): Promise<RemotePlaybackState> {
   };
 }
 
-function pushLocalStateToDesktop(activeOnController?: boolean): void {
-  if (!mobileConnectClient.isSocketLinked()) {
+function publishLocalState(isActive?: boolean): void {
+  if (!stompClient || mobileConnectStore.getState().connectionStatus !== 'connected') {
     return;
   }
-  const isLocalActive =
-    activeOnController !== undefined
-      ? activeOnController
-      : mobileConnectStore.getState().mode === 'local';
-  void buildLocalControllerSnapshot().then((snapshot) => {
-    mobileConnectClient.sendControllerStateUpdate(snapshot, isLocalActive);
+  const activeFlag =
+    isActive !== undefined
+      ? isActive
+      : !mobileConnectStore.getState().isRemoteMode() && mobilePlayerStore.getState().isPlaying;
+
+  void buildLocalPlaybackSnapshot(activeFlag).then((snapshot) => {
+    stompClient?.publishPlaybackState(snapshot);
   });
 }
 
-function ensureBidirectionalHandlers(): void {
-  if (bidirectionalWired) {
+async function handleIncomingCommand(cmd: ConnectCommandMessage): Promise<void> {
+  if (selfDeviceId && cmd.targetDeviceId && cmd.targetDeviceId !== selfDeviceId) {
     return;
   }
-  bidirectionalWired = true;
 
-  mobileConnectClient.setBidirectionalHandlers({
-    onHandoffToController: (msg: HandoffToControllerMessage) => {
-      void (async () => {
-        mobileConnectStore
-          .getState()
-          .setMode('local', 'Przełączono odtwarzanie na ten telefon.');
+  const payload = cmd.payload ?? {};
+  const player = mobilePlayerStore.getState();
 
-        const targetQueue =
-          msg.queue.length > 0 ? msg.queue : msg.track ? [msg.track] : [];
-        if (targetQueue.length > 0) {
-          const safeIdx = Math.min(Math.max(0, msg.currentIndex), targetQueue.length - 1);
-          const prevUrl = mobilePlayerStore.getState().resolvedAudioUrl;
-          pendingLocalResumePositionMs = Math.max(0, Math.round(msg.positionMs || 0));
-          pendingLocalResumeAutoPlay = msg.autoPlay !== false;
+  switch (cmd.action) {
+    case 'TRANSFER_PLAYBACK': {
+      const queue = Array.isArray(payload.queue) ? (payload.queue as Track[]) : [];
+      const track = (payload.currentTrack as Track | null) ?? null;
+      const currentIndex =
+        typeof payload.currentIndex === 'number' ? payload.currentIndex : 0;
+      const positionMs =
+        typeof payload.positionMs === 'number' ? Math.max(0, Math.round(payload.positionMs)) : 0;
+      const shouldPlay = payload.isPlaying !== false;
 
-          await mobilePlayerStore.getState().playQueue(targetQueue, safeIdx);
-          const after = mobilePlayerStore.getState();
+      if (typeof payload.volume === 'number') {
+        const clampedVol = Math.max(0, Math.min(1, payload.volume));
+        player.setVolume(clampedVol);
+        await TrackPlayer.setVolume(clampedVol).catch(() => {});
+      }
+      if (typeof payload.repeatMode === 'string') {
+        mobilePlayerStore.setState({ repeatMode: payload.repeatMode as RepeatMode });
+      }
 
-          if (!msg.autoPlay) {
-            after.setIsPlaying(false);
-          }
+      if (selfDeviceId) {
+        mobileConnectStore.getState().setActiveDeviceId(selfDeviceId);
+      }
+      mobileConnectStore.getState().setActiveCastDevice(null);
 
-          // Guard: if the exact same resolvedAudioUrl was returned (e.g. fast cached URL)
-          // and React didn't re-fire the [resolvedAudioUrl] effect, trigger native load directly.
-          if (
-            after.currentTrack &&
-            after.resolvedAudioUrl &&
-            after.resolvedAudioUrl === prevUrl &&
-            pendingLocalResumePositionMs !== null
-          ) {
-            const { positionMs, autoPlay } = consumePendingLocalResume();
-            await loadAndPlayNativeTrack(
-              after.currentTrack,
-              after.resolvedAudioUrl,
-              positionMs,
-              autoPlay
-            );
-          }
-        }
-        pushLocalStateToDesktop(true);
-      })();
-    },
+      const targetQueue = queue.length > 0 ? queue : track ? [track] : [];
+      if (targetQueue.length > 0) {
+        const foundIdx = track ? targetQueue.findIndex((t) => t.id === track.id) : -1;
+        const safeIdx = Math.min(
+          Math.max(0, foundIdx >= 0 ? foundIdx : currentIndex),
+          targetQueue.length - 1
+        );
+        const prevUrl = player.resolvedAudioUrl;
+        pendingLocalResumePositionMs = positionMs;
+        pendingLocalResumeAutoPlay = shouldPlay;
 
-    onReclaimToDesktop: () => {
-      void (async () => {
-        mobilePlayerStore.getState().setIsPlaying(false);
-        try {
-          await TrackPlayer.pause();
-        } catch {
-          // Ignore if TrackPlayer isn't playing
-        }
-        mobileConnectStore.getState().setMode('remote');
-        pushLocalStateToDesktop(false);
-      })();
-    },
-
-    onControllerCommand: (msg: ControllerCommandMessage) => {
-      void (async () => {
-        const player = mobilePlayerStore.getState();
-        const payload = msg.payload ?? {};
-
-        switch (msg.action) {
-          case 'PAUSE': {
-            player.setIsPlaying(false);
-            try {
-              await TrackPlayer.pause();
-            } catch {
-              // Ignore
-            }
-            break;
-          }
-
-          case 'RESUME': {
-            if (player.currentTrack) {
-              player.setIsPlaying(true);
-              try {
-                await TrackPlayer.play();
-              } catch {
-                // Ignore
-              }
-            }
-            break;
-          }
-
-          case 'NEXT': {
-            await player.nextTrack(true);
-            break;
-          }
-
-          case 'PREV': {
-            await player.previousTrack();
-            break;
-          }
-
-          case 'SEEK': {
-            const posMs = typeof payload.positionMs === 'number' ? payload.positionMs : 0;
-            const clamped = Math.max(0, posMs);
-            player.setProgress(clamped);
-            try {
-              await TrackPlayer.seekTo(clamped / 1000);
-            } catch {
-              // Ignore
-            }
-            break;
-          }
-
-          case 'SET_VOLUME': {
-            const vol = typeof payload.volume === 'number' ? payload.volume : 0.85;
-            const clamped = Math.min(1, Math.max(0, vol));
-            player.setVolume(clamped);
-            try {
-              await TrackPlayer.setVolume(clamped);
-            } catch {
-              // Ignore
-            }
-            break;
-          }
-
-          case 'SYNC_QUEUE': {
-            const incomingQueue = Array.isArray(payload.queue)
-              ? (payload.queue as Track[])
-              : [];
-            if (incomingQueue.length === 0) {
-              break;
-            }
-            const idx =
-              typeof payload.currentIndex === 'number' && Number.isFinite(payload.currentIndex)
-                ? Math.min(Math.max(0, Math.floor(payload.currentIndex)), incomingQueue.length - 1)
-                : 0;
-            const autoPlay = payload.autoPlay !== false;
-            const posMs =
-              typeof payload.positionMs === 'number' && Number.isFinite(payload.positionMs)
-                ? payload.positionMs
-                : 0;
-
-            if (autoPlay) {
-              pendingLocalResumePositionMs = Math.max(0, Math.round(posMs));
-              pendingLocalResumeAutoPlay = true;
-              await player.playQueue(incomingQueue, idx);
-            } else {
-              mobilePlayerStore.setState({ queue: [...incomingQueue] });
-            }
-            break;
-          }
-
-          case 'PLAY_TRACK': {
-            const sonusId =
-              typeof payload.sonusId === 'string'
-                ? payload.sonusId
-                : typeof payload.sonus_id === 'string'
-                  ? payload.sonus_id
-                  : null;
-            if (!sonusId) {
-              break;
-            }
-            const posMs =
-              typeof payload.positionMs === 'number' && Number.isFinite(payload.positionMs)
-                ? payload.positionMs
-                : 0;
-            let track: Track | null =
-              (payload.track as Track | undefined) ??
-              player.queue.find((t) => t.id === sonusId) ??
-              null;
-            if (!track) {
-              try {
-                track = await mobileApiClient.getTrack(sonusId);
-              } catch {
-                break;
-              }
-            }
-            if (player.currentTrack?.id === track.id && player.resolvedAudioUrl) {
-              if (posMs > 0) {
-                try {
-                  await TrackPlayer.seekTo(posMs / 1000);
-                } catch {
-                  // Ignore
-                }
-              }
-              player.setIsPlaying(true);
-              try {
-                await TrackPlayer.play();
-              } catch {
-                // Ignore
-              }
-            } else {
-              pendingLocalResumePositionMs = Math.max(0, Math.round(posMs));
-              pendingLocalResumeAutoPlay = true;
-              await player.playTrack(track);
-            }
-            break;
-          }
-
-          default:
-            break;
+        await player.playQueue(targetQueue, safeIdx);
+        const after = mobilePlayerStore.getState();
+        if (!shouldPlay) {
+          after.setIsPlaying(false);
         }
 
-        pushLocalStateToDesktop(true);
-      })();
-    },
-  });
+        if (
+          after.currentTrack &&
+          after.resolvedAudioUrl &&
+          after.resolvedAudioUrl === prevUrl &&
+          pendingLocalResumePositionMs !== null
+        ) {
+          const { positionMs: resumePos, autoPlay } = consumePendingLocalResume();
+          await loadAndPlayNativeTrack(
+            after.currentTrack,
+            after.resolvedAudioUrl,
+            resumePos,
+            autoPlay
+          );
+        }
+      }
+      publishLocalState(shouldPlay);
+      break;
+    }
+
+    case 'PLAY_TRACK': {
+      const trackPayload = payload.track as Track | undefined;
+      const trackId =
+        typeof payload.trackId === 'string' ? payload.trackId : trackPayload?.id ?? null;
+      const posMs =
+        typeof payload.positionMs === 'number' ? Math.max(0, Math.round(payload.positionMs)) : 0;
+      const incomingQueue = Array.isArray(payload.queue) ? (payload.queue as Track[]) : null;
+
+      if (selfDeviceId) {
+        mobileConnectStore.getState().setActiveDeviceId(selfDeviceId);
+      }
+
+      let track: Track | null =
+        trackPayload ??
+        (trackId ? (player.queue.find((t) => t.id === trackId) ?? null) : null);
+      if (!track && trackId) {
+        track = await mobileApiClient.getTrack(trackId).catch(() => null);
+      }
+      if (!track) {
+        break;
+      }
+
+      if (player.currentTrack?.id === track.id && player.resolvedAudioUrl) {
+        if (posMs > 0) {
+          await TrackPlayer.seekTo(posMs / 1000).catch(() => {});
+        }
+        player.setIsPlaying(true);
+        await TrackPlayer.play().catch(() => {});
+      } else {
+        pendingLocalResumePositionMs = posMs;
+        pendingLocalResumeAutoPlay = true;
+        if (incomingQueue && incomingQueue.length > 0) {
+          const idx = Math.max(0, incomingQueue.findIndex((t) => t.id === track!.id));
+          await player.playQueue(incomingQueue, idx);
+        } else {
+          await player.playTrack(track);
+        }
+      }
+      publishLocalState(true);
+      break;
+    }
+
+    case 'PAUSE': {
+      player.setIsPlaying(false);
+      await TrackPlayer.pause().catch(() => {});
+      if (
+        payload.reason === 'TRANSFERRED_TO_ANOTHER_DEVICE' &&
+        typeof payload.newActiveDeviceId === 'string'
+      ) {
+        mobileConnectStore.getState().setActiveDeviceId(payload.newActiveDeviceId);
+      }
+      publishLocalState(false);
+      break;
+    }
+
+    case 'RESUME': {
+      if (player.currentTrack) {
+        player.setIsPlaying(true);
+        await TrackPlayer.play().catch(() => {});
+      }
+      publishLocalState(true);
+      break;
+    }
+
+    case 'SEEK': {
+      const posMs = typeof payload.positionMs === 'number' ? Math.max(0, payload.positionMs) : 0;
+      player.setProgress(posMs);
+      await TrackPlayer.seekTo(posMs / 1000).catch(() => {});
+      publishLocalState(true);
+      break;
+    }
+
+    case 'NEXT': {
+      await player.nextTrack(true);
+      publishLocalState(true);
+      break;
+    }
+
+    case 'PREV': {
+      await player.previousTrack();
+      publishLocalState(true);
+      break;
+    }
+
+    case 'SET_VOLUME': {
+      if (typeof payload.volume === 'number') {
+        const clamped = Math.max(0, Math.min(1, payload.volume));
+        player.setVolume(clamped);
+        await TrackPlayer.setVolume(clamped).catch(() => {});
+        publishLocalState(true);
+      }
+      break;
+    }
+
+    case 'SYNC_QUEUE': {
+      if (Array.isArray(payload.queue)) {
+        const queue = payload.queue as Track[];
+        const currentIndex =
+          typeof payload.currentIndex === 'number'
+            ? Math.min(Math.max(0, Math.floor(payload.currentIndex)), Math.max(0, queue.length - 1))
+            : 0;
+        mobilePlayerStore.setState({ queue, currentIndex });
+      }
+      break;
+    }
+
+    default:
+      break;
+  }
 }
 
-function startControllerStateSyncLoop(): void {
-  stopControllerStateSyncLoop();
-  controllerPlayerUnsub = mobilePlayerStore.subscribe((state, prev) => {
-    if (!mobileConnectClient.isSocketLinked() || mobileConnectStore.getState().mode !== 'local') {
+export async function startSonusConnect(userId: string, username?: string): Promise<void> {
+  stopSonusConnect();
+
+  const deviceId = await getOrCreateDeviceId();
+  selfDeviceName = username
+    ? `Telefon (${username})`
+    : Platform.OS === 'ios'
+      ? 'Sonus iPhone'
+      : 'Sonus Android';
+
+  mobileConnectStore.getState().setSelfIdentity(deviceId, selfDeviceName, 'SONUS_MOBILE');
+
+  const trustedDeviceIds = await loadTrustedDeviceIds();
+
+  const client = new StompConnectClient(mobileApiClient, {
+    onStatusChange: (status) => {
+      mobileConnectStore.getState().setConnectionStatus(status);
+    },
+    onDevicesSnapshot: (snapshot) => {
+      if (snapshot.trustedDeviceIds?.length) {
+        void saveTrustedDeviceIds(snapshot.trustedDeviceIds);
+      }
+      mobileConnectStore.getState().applySessionSnapshot(snapshot);
+    },
+    onCommand: (cmd) => {
+      void handleIncomingCommand(cmd);
+    },
+    onPlaybackState: (state) => {
+      mobileConnectStore.getState().applyRemotePlaybackState(state);
+    },
+  });
+
+  stompClient = client;
+  client.start({
+    deviceId,
+    deviceName: selfDeviceName,
+    type: 'SONUS_MOBILE',
+    platform: Platform.OS === 'ios' ? 'ios' : 'android',
+    capabilities: ['audio', 'cast'],
+    trustedDeviceIds,
+  });
+
+  // Start local Google Cast mDNS discovery (ready for Krok 4 native casting)
+  mobileMdnsScanner.start({
+    onDeviceFound: (device) => {
+      mobileConnectStore.getState().upsertLocalCastDevice(device);
+    },
+    onDeviceRemoved: (id) => {
+      mobileConnectStore.getState().removeLocalCastDevice(id);
+    },
+  });
+
+  // Reconnect immediately when returning from screen sleep / background
+  appStateSub = AppState.addEventListener('change', (nextState) => {
+    if (nextState === 'active') {
+      stompClient?.reconnectNow();
+    }
+  });
+
+  // Publish state immediately on local playback changes
+  playerSub = mobilePlayerStore.subscribe((state, prev) => {
+    if (mobileConnectStore.getState().isRemoteMode()) {
       return;
     }
     if (
@@ -404,377 +391,90 @@ function startControllerStateSyncLoop(): void {
       state.isMuted !== prev.isMuted ||
       state.currentIndex !== prev.currentIndex
     ) {
-      pushLocalStateToDesktop(true);
+      publishLocalState(state.isPlaying);
     }
   });
 
-  controllerSyncTimer = setInterval(() => {
+  // Publish live position every 1s while playing locally
+  publishTimer = setInterval(() => {
     if (
-      mobileConnectClient.isSocketLinked() &&
-      mobileConnectStore.getState().mode === 'local' &&
+      !mobileConnectStore.getState().isRemoteMode() &&
+      mobilePlayerStore.getState().isPlaying &&
       mobilePlayerStore.getState().currentTrack
     ) {
-      pushLocalStateToDesktop(true);
+      publishLocalState(true);
     }
-  }, CONTROLLER_SYNC_INTERVAL_MS);
+  }, STATE_PUBLISH_INTERVAL_MS);
+
+  void userId;
 }
 
-function stopControllerStateSyncLoop(): void {
-  if (controllerPlayerUnsub) {
-    controllerPlayerUnsub();
-    controllerPlayerUnsub = null;
+export function stopSonusConnect(): void {
+  if (appStateSub) {
+    appStateSub.remove();
+    appStateSub = null;
   }
-  if (controllerSyncTimer) {
-    clearInterval(controllerSyncTimer);
-    controllerSyncTimer = null;
+  if (playerSub) {
+    playerSub();
+    playerSub = null;
   }
+  if (publishTimer) {
+    clearInterval(publishTimer);
+    publishTimer = null;
+  }
+  mobileMdnsScanner.stop();
+  stompClient?.stop();
+  stompClient = null;
+  mobileConnectStore.getState().reset();
 }
 
-/**
- * Casts audio to a Smart TV (DLNA / Chromecast) directly from Mobile.
- * Automatically connects & hands off to the same-account Sonus Desktop bridge if not yet connected.
- */
-export async function castToTvSmart(
-  tv: DiscoveredDevice,
-  username?: string,
-  userId?: string
-): Promise<void> {
-  const localTrack = mobilePlayerStore.getState().currentTrack;
-  const remoteTrack = mobileConnectStore.getState().remoteState?.currentTrack ?? null;
-  if (!localTrack && !remoteTrack) {
-    throw new Error('Najpierw wybierz utwór do odtworzenia, aby wysłać dźwięk na telewizor.');
-  }
-
-  if (!mobileConnectClient.isSocketLinked()) {
-    const discovered = mobileConnectStore.getState().discoveredDevices;
-    const targetUid = userId ?? autoConnectUserId ?? undefined;
-    let desktop = discovered.find(
-      (d) => (!d.kind || d.kind === 'sonus') && (!targetUid || !d.userId || d.userId === targetUid)
-    );
-    if (!desktop) {
-      const apiHost = getApiServerHost();
-      if (apiHost) {
-        desktop = {
-          id: `sonus:${apiHost}:${SONUS_CONNECT_DEFAULT_PORT}`,
-          name: `Sonus (${apiHost})`,
-          host: apiHost,
-          port: SONUS_CONNECT_DEFAULT_PORT,
-          kind: 'sonus',
-          userId: targetUid,
-          source: 'mdns',
-          lastSeenAt: Date.now(),
-        };
-      }
-    }
-    if (!desktop) {
-      throw new Error(
-        'Uruchom Sonus Desktop w tej samej sieci Wi-Fi, aby wysyłać dźwięk na telewizor.'
-      );
-    }
-    await connectAndHandoff(desktop, username, targetUid);
-  } else if (mobileConnectStore.getState().mode === 'local') {
-    const activeDev = mobileConnectStore.getState().activeDevice;
-    if (activeDev) {
-      await connectAndHandoff(activeDev, username, userId);
-    }
-  }
-
-  mobileConnectClient.castToTv(tv.id);
-}
-
-/**
- * Stops casting on the active TV while keeping playback on the connected Desktop computer.
- */
-export function stopTvCastSmart(): void {
-  if (mobileConnectClient.isSocketLinked()) {
-    mobileConnectClient.stopCast();
-  }
-}
-
-/**
- * Attempts a silent Spotify-like background connection to a same-account Sonus desktop app.
- * - Keeps the WebSocket permanently linked even when the phone is playing locally,
- *   so Desktop immediately sees this Phone as a selectable playback target!
- */
-async function tryAutoConnectCandidate(device: DiscoveredDevice): Promise<boolean> {
-  if (!autoConnectActive || !autoConnectUserId || autoConnectInFlight) {
-    return false;
-  }
-  if (mobileConnectClient.isSocketLinked()) {
-    return false;
-  }
-  const currentStatus = mobileConnectStore.getState().status;
-  if (currentStatus === 'connecting' || currentStatus === 'awaiting_approval') {
-    return false;
-  }
-  if (device.userId && device.userId !== autoConnectUserId) {
-    return false;
-  }
-
-  ensureBidirectionalHandlers();
-  autoConnectInFlight = true;
-  try {
-    const deviceId = await getOrCreateDeviceId();
-    const platform: ConnectPlatform = Platform.OS === 'ios' ? 'ios' : 'android';
-    const deviceName = autoConnectUsername
-      ? `Telefon (${autoConnectUsername})`
-      : Platform.OS === 'ios'
-        ? 'Sonus iPhone'
-        : 'Sonus Android';
-
-    const approved = await mobileConnectClient.connect(device, {
-      deviceId,
-      deviceName,
-      platform,
-      userId: autoConnectUserId,
-    });
-
-    // Save verified desktop receiver into discoveredDevices (so it is always listed even if mDNS is blocked)
-    mobileConnectStore.getState().upsertDiscoveredDevice({
-      ...device,
-      name: approved.receiverName || device.name,
-      kind: 'sonus',
-      userId: autoConnectUserId,
-    });
-
-    const localPlayer = mobilePlayerStore.getState();
-    const desktopPlaying = Boolean(approved.currentState?.isPlaying);
-    const localPlaying = Boolean(localPlayer.isPlaying && localPlayer.currentTrack);
-
-    if (localPlaying && !desktopPlaying) {
-      // Phone is actively playing music and PC is idle -> stay linked in local mode
-      // and push Phone's live playback state to Desktop so PC shows & controls Phone!
-      mobileConnectStore.getState().setMode('local');
-      pushLocalStateToDesktop(true);
-      return true;
-    }
-
-    if (desktopPlaying && localPlaying) {
-      // Desktop is playing -> pause local TrackPlayer so only one device plays
-      localPlayer.setIsPlaying(false);
-      try {
-        await TrackPlayer.pause();
-      } catch {
-        // Ignore if TrackPlayer isn't playing
-      }
-    }
-
-    return true;
-  } catch {
-    // Background probe failed (PC closed, firewall, or different account) -> stay quiet
-    mobileConnectStore.getState().clearMessages();
-    if (mobileConnectStore.getState().status === 'error') {
-      mobileConnectStore.getState().disconnectLocal();
-    }
-    return false;
-  } finally {
-    autoConnectInFlight = false;
-  }
-}
-
-async function runAutoConnectSweep(): Promise<void> {
-  if (!autoConnectActive || !autoConnectUserId) {
-    return;
-  }
-  if (mobileConnectClient.isSocketLinked() || autoConnectInFlight) {
-    return;
-  }
-
-  const discovered = mobileConnectStore.getState().discoveredDevices;
-  const sameAccountDevices = discovered.filter(
-    (d) =>
-      (!d.kind || d.kind === 'sonus') &&
-      (!d.userId || d.userId === autoConnectUserId)
-  );
-
-  for (const dev of sameAccountDevices) {
-    const ok = await tryAutoConnectCandidate(dev);
-    if (ok) {
-      return;
-    }
-  }
-
-  // Fallback direct probe on the API server host (works over both LAN Wi-Fi and USB `adb reverse`
-  // even when Android/router blocks mDNS multicast packets)
-  const apiHost = getApiServerHost();
-  if (apiHost) {
-    const alreadyTried = sameAccountDevices.some(
-      (d) => d.host === apiHost && d.port === SONUS_CONNECT_DEFAULT_PORT
-    );
-    if (!alreadyTried) {
-      const candidate: DiscoveredDevice = {
-        id: `sonus:${apiHost}:${SONUS_CONNECT_DEFAULT_PORT}`,
-        name: `Sonus (${apiHost})`,
-        host: apiHost,
-        port: SONUS_CONNECT_DEFAULT_PORT,
-        kind: 'sonus',
-        userId: autoConnectUserId,
-        source: 'mdns',
-        lastSeenAt: Date.now(),
-      };
-      await tryAutoConnectCandidate(candidate);
-    }
-  }
-}
-
-/**
- * Starts Spotify-style automatic same-account discovery & background connection
- * as soon as the user logs into the mobile app.
- */
-export function startAutoConnect(userId: string, username?: string): void {
-  stopAutoConnect();
-  ensureBidirectionalHandlers();
-  startControllerStateSyncLoop();
-  autoConnectActive = true;
-  autoConnectUserId = userId;
-  autoConnectUsername = username;
-
+export function refreshAllDevices(): void {
+  stompClient?.reconnectNow();
   if (mobileMdnsScanner.isNativeAvailable()) {
-    startMdnsDiscovery(true);
-  }
-
-  autoConnectUnsubscribe = mobileConnectStore.subscribe((state, prev) => {
-    if (
-      !autoConnectActive ||
-      state.status === 'connected' ||
-      state.discoveredDevices === prev.discoveredDevices
-    ) {
-      return;
-    }
-    const candidate = state.discoveredDevices.find(
-      (d) =>
-        (!d.kind || d.kind === 'sonus') &&
-        (!d.userId || d.userId === autoConnectUserId)
-    );
-    if (candidate) {
-      void tryAutoConnectCandidate(candidate);
-    }
-  });
-
-  // Initial immediate sweep (covers direct Wi-Fi / USB `adb reverse` even before mDNS resolves)
-  void runAutoConnectSweep();
-
-  // Gentle periodic sweep in case the Desktop app is opened after Mobile
-  autoConnectTimer = setInterval(() => {
-    void runAutoConnectSweep();
-  }, AUTO_CONNECT_POLL_MS);
-}
-
-export function stopAutoConnect(): void {
-  autoConnectActive = false;
-  autoConnectUserId = null;
-  autoConnectUsername = undefined;
-  stopControllerStateSyncLoop();
-  if (autoConnectUnsubscribe) {
-    autoConnectUnsubscribe();
-    autoConnectUnsubscribe = null;
-  }
-  if (autoConnectTimer) {
-    clearInterval(autoConnectTimer);
-    autoConnectTimer = null;
-  }
-  stopMdnsDiscovery();
-}
-
-/**
- * Connects to a desktop receiver (instant same-account handshake, zero popups)
- * and performs forward Handoff if the phone currently has an active track.
- */
-export async function connectAndHandoff(
-  device: DiscoveredDevice,
-  username?: string,
-  userId?: string
-): Promise<void> {
-  ensureBidirectionalHandlers();
-  const currentActive = mobileConnectStore.getState().activeDevice;
-  const alreadyLinkedHere =
-    mobileConnectClient.isSocketLinked() &&
-    currentActive !== null &&
-    currentActive.host === device.host &&
-    currentActive.port === device.port;
-
-  if (alreadyLinkedHere) {
-    mobileConnectStore.getState().setMode('remote');
-    pushLocalStateToDesktop(false);
-  } else {
-    const deviceId = await getOrCreateDeviceId();
-    const platform: ConnectPlatform = Platform.OS === 'ios' ? 'ios' : 'android';
-    const deviceName = username
-      ? `Telefon (${username})`
-      : Platform.OS === 'ios'
-        ? 'Sonus iPhone'
-        : 'Sonus Android';
-
-    await mobileConnectClient.connect(device, {
-      deviceId,
-      deviceName,
-      platform,
-      userId: userId ?? autoConnectUserId ?? undefined,
+    mobileMdnsScanner.start({
+      onDeviceFound: (device) => {
+        mobileConnectStore.getState().upsertLocalCastDevice(device);
+      },
+      onDeviceRemoved: (id) => {
+        mobileConnectStore.getState().removeLocalCastDevice(id);
+      },
     });
   }
+}
 
-  // Forward Handoff: if the phone currently has a track loaded/playing, hand it off to Electron
-  const localPlayer = mobilePlayerStore.getState();
-  if (localPlayer.currentTrack) {
-    let positionMs = localPlayer.positionMs;
-    try {
-      const prog = await TrackPlayer.getProgress();
-      if (Number.isFinite(prog.position) && prog.position > 0) {
-        positionMs = Math.round(prog.position * 1000);
-      }
-    } catch {
-      // Fallback to store positionMs
-    }
-
-    const wasPlaying = localPlayer.isPlaying;
-    const activeTrack = localPlayer.currentTrack;
-    const activeQueue =
-      localPlayer.queue.length > 0 ? localPlayer.queue : [activeTrack];
-    const activeIndex = Math.max(
-      0,
-      localPlayer.currentIndex >= 0
-        ? localPlayer.currentIndex
-        : activeQueue.findIndex((t) => t.id === activeTrack.id)
-    );
-
-    // Pause local audio immediately so only the desktop plays
-    localPlayer.setIsPlaying(false);
-    try {
-      await TrackPlayer.pause();
-    } catch {
-      // Ignore if TrackPlayer isn't playing
-    }
-
-    mobileConnectClient.syncQueue(activeQueue, activeIndex, wasPlaying, positionMs);
-    if (wasPlaying) {
-      mobileConnectClient.playTrack(activeTrack.id, positionMs, activeTrack);
-    }
+export function sendRemoteCommand(
+  action: ConnectCommandAction,
+  payload: Record<string, unknown> = {}
+): void {
+  const state = mobileConnectStore.getState();
+  const targetId = state.activeDeviceId;
+  if (targetId && targetId !== state.selfDeviceId) {
+    stompClient?.sendCommand(targetId, action, payload);
   }
 }
 
 /**
- * Reverse Handoff ("Przełącz z powrotem na ten telefon"):
- * Pauses desktop/TV playback, keeps the Wi-Fi link open so Desktop can still see & control
- * this Phone as an active player, and resumes locally from the desktop's current position.
+ * Switches playback back to this phone seamlessly at the exact remote positionMs.
  */
 export async function handoffBackToPhone(): Promise<void> {
-  const connectState = mobileConnectStore.getState();
-  const remote = connectState.remoteState;
+  const state = mobileConnectStore.getState();
+  const remote = state.remotePlaybackState;
+  const prevTargetId = state.activeDeviceId;
 
-  if (mobileConnectClient.isSocketLinked()) {
-    if (remote?.activeCastDevice) {
-      mobileConnectClient.stopCast();
-    }
-    mobileConnectClient.pause();
-    mobileConnectStore
-      .getState()
-      .setMode('local', 'Przełączono odtwarzanie na ten telefon.');
-  } else {
-    mobileConnectClient.disconnect('Przełączono odtwarzanie na ten telefon.');
+  if (prevTargetId && prevTargetId !== state.selfDeviceId) {
+    stompClient?.sendCommand(prevTargetId, 'PAUSE', {
+      reason: 'TRANSFERRED_TO_ANOTHER_DEVICE',
+      newActiveDeviceId: state.selfDeviceId,
+    });
+  }
+
+  mobileConnectStore.getState().setActiveCastDevice(null);
+  if (state.selfDeviceId) {
+    mobileConnectStore.getState().setActiveDeviceId(state.selfDeviceId);
   }
 
   if (!remote || !remote.currentTrack) {
-    pushLocalStateToDesktop(true);
+    publishLocalState(false);
     return;
   }
 
@@ -790,32 +490,67 @@ export async function handoffBackToPhone(): Promise<void> {
   if (!remote.isPlaying) {
     mobilePlayerStore.getState().setIsPlaying(false);
   }
-  pushLocalStateToDesktop(true);
+  publishLocalState(Boolean(remote.isPlaying));
 }
 
 /**
- * Plays a track either locally or on the connected desktop receiver when in remote mode.
+ * Selects any device from the unified "Odtwarzaj na" list.
+ * Transfers playback seamlessly with exact positionMs and pauses local audio immediately.
  */
-export async function playTrackSmart(
-  track: Track,
-  contextQueue?: Track[]
-): Promise<void> {
-  if (mobileConnectClient.isConnected()) {
-    const queue = contextQueue && contextQueue.length > 0 ? contextQueue : [track];
-    const idx = Math.max(
-      0,
-      queue.findIndex((t) => t.id === track.id)
-    );
-    mobileConnectClient.syncQueue(queue, idx, true, 0);
-    mobileConnectClient.playTrack(track.id, 0, track);
+export async function selectConnectDevice(device: ConnectDevice): Promise<void> {
+  const state = mobileConnectStore.getState();
+  if (device.isCurrentDevice || device.deviceId === state.selfDeviceId) {
+    await handoffBackToPhone();
     return;
   }
 
-  await mobilePlayerStore.getState().playTrack(track, contextQueue);
+  // Native TV Cast (Chromecast / DLNA) on Mobile will be connected in Krok 4
+  if (device.type === 'CHROMECAST' || device.type === 'DLNA') {
+    mobileConnectStore
+      .getState()
+      .setNotice('Bezpośrednie przesyłanie na TV z telefonu zostanie uruchomione w kolejnym etapie.');
+    return;
+  }
+
+  // Transfer playback to another Sonus device (e.g. Desktop)
+  const localPlayer = mobilePlayerStore.getState();
+  const snapshot = await buildLocalPlaybackSnapshot(true);
+
+  localPlayer.setIsPlaying(false);
+  await TrackPlayer.pause().catch(() => {});
+
+  mobileConnectStore.getState().setActiveDeviceId(device.deviceId);
+  stompClient?.transferPlayback(device.deviceId, snapshot);
 }
 
 /**
- * Plays a queue either locally or on the connected desktop receiver when in remote mode.
+ * Plays a track either locally or on the active remote Sonus device.
+ */
+export async function playTrackSmart(
+  track: Track,
+  queue?: Track[],
+  startIndex?: number
+): Promise<void> {
+  if (mobileConnectStore.getState().isRemoteMode()) {
+    const targetQueue = queue && queue.length > 0 ? queue : [track];
+    const idx =
+      typeof startIndex === 'number' && startIndex >= 0
+        ? startIndex
+        : Math.max(0, targetQueue.findIndex((t) => t.id === track.id));
+    sendRemoteCommand('SYNC_QUEUE', { queue: targetQueue, currentIndex: idx });
+    sendRemoteCommand('PLAY_TRACK', {
+      trackId: track.id,
+      positionMs: 0,
+      track,
+      queue: targetQueue,
+    });
+    return;
+  }
+  await mobilePlayerStore.getState().playTrack(track, queue, startIndex);
+}
+
+/**
+ * Plays a queue either locally or on the active remote Sonus device.
  */
 export async function playQueueSmart(
   tracks: Track[],
@@ -824,13 +559,17 @@ export async function playQueueSmart(
   if (tracks.length === 0) {
     return;
   }
-  if (mobileConnectClient.isConnected()) {
-    const safeIdx = Math.min(Math.max(0, startIndex), tracks.length - 1);
-    const track = tracks[safeIdx];
-    mobileConnectClient.syncQueue(tracks, safeIdx, true, 0);
-    mobileConnectClient.playTrack(track.id, 0, track);
+  const safeIdx = Math.min(Math.max(0, startIndex), tracks.length - 1);
+  if (mobileConnectStore.getState().isRemoteMode()) {
+    const target = tracks[safeIdx];
+    sendRemoteCommand('SYNC_QUEUE', { queue: tracks, currentIndex: safeIdx });
+    sendRemoteCommand('PLAY_TRACK', {
+      trackId: target.id,
+      positionMs: 0,
+      track: target,
+      queue: tracks,
+    });
     return;
   }
-
-  await mobilePlayerStore.getState().playQueue(tracks, startIndex);
+  await mobilePlayerStore.getState().playQueue(tracks, safeIdx);
 }

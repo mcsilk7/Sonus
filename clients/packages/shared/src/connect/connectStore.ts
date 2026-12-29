@@ -1,201 +1,243 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
   ConnectConnectionStatus,
-  ConnectMode,
-  DiscoveredDevice,
-  RemotePlaybackState,
-} from './protocol';
+  ConnectDevice,
+  ConnectDeviceType,
+  PendingPairRequest,
+  PlaybackStateSnapshot,
+  SessionDevicesSnapshot,
+} from './types';
 
 export interface ConnectState {
-  mode: ConnectMode;
-  status: ConnectConnectionStatus;
+  selfDeviceId: string | null;
+  selfDeviceName: string;
+  selfDeviceType: ConnectDeviceType;
+  connectionStatus: ConnectConnectionStatus;
+
+  /** Sonus Desktop / Mobile devices synced from Spring WebSocket Session Hub */
+  sonusDevices: ConnectDevice[];
+  /** Locally discovered Chromecast / DLNA TVs on the same Wi-Fi */
+  localCastDevices: ConnectDevice[];
+
+  /** Single source of truth for which device currently owns playback */
+  activeDeviceId: string | null;
+  activeCastDevice: ConnectDevice | null;
+  remotePlaybackState: PlaybackStateSnapshot | null;
+
+  trustedDeviceIds: string[];
+  pendingPairRequest: PendingPairRequest | null;
   isScanning: boolean;
-  discoveredDevices: DiscoveredDevice[];
-  activeDevice: DiscoveredDevice | null;
-  receiverName: string | null;
-  sessionToken: string | null;
-  remoteState: RemotePlaybackState | null;
-  error: string | null;
   notice: string | null;
+  error: string | null;
 
+  // Actions
+  setSelfIdentity: (deviceId: string, deviceName: string, type: ConnectDeviceType) => void;
+  setConnectionStatus: (status: ConnectConnectionStatus) => void;
+  applySessionSnapshot: (snapshot: SessionDevicesSnapshot) => void;
+  applyRemotePlaybackState: (state: PlaybackStateSnapshot) => void;
+  setLocalCastDevices: (devices: ConnectDevice[]) => void;
+  upsertLocalCastDevice: (device: ConnectDevice) => void;
+  removeLocalCastDevice: (deviceId: string) => void;
+  setActiveDeviceId: (deviceId: string | null) => void;
+  setActiveCastDevice: (device: ConnectDevice | null) => void;
+  setPendingPairRequest: (req: PendingPairRequest | null) => void;
   setScanning: (scanning: boolean) => void;
-  upsertDiscoveredDevice: (
-    device: Omit<DiscoveredDevice, 'lastSeenAt'> & { lastSeenAt?: number }
-  ) => void;
-  removeDiscoveredDevice: (deviceId: string) => void;
-  clearDiscoveredDevices: (keepManual?: boolean) => void;
-
-  beginConnecting: (device: DiscoveredDevice) => void;
-  setAwaitingApproval: () => void;
-  handlePairApproved: (payload: {
-    sessionToken: string;
-    receiverName: string;
-    currentState: RemotePlaybackState;
-  }) => void;
-  handlePairRejected: (reason: string) => void;
-
-  applyRemoteStateUpdate: (state: RemotePlaybackState) => void;
-  applyOptimisticRemotePatch: (patch: Partial<RemotePlaybackState>) => void;
-  setMode: (mode: ConnectMode, notice?: string) => void;
-
-  handleConnectionLost: (reason?: string) => void;
-  disconnectLocal: (notice?: string) => void;
-  setError: (message: string | null) => void;
-  clearMessages: () => void;
+  setNotice: (notice: string | null) => void;
+  setError: (error: string | null) => void;
   reset: () => void;
+
+  // Derived helpers
+  isRemoteMode: () => boolean;
+  getActiveDevice: () => ConnectDevice | null;
+  getUnifiedDevices: () => ConnectDevice[];
 }
 
 export function createConnectStore(): StoreApi<ConnectState> {
-  return createStore<ConnectState>((set) => ({
-    mode: 'local',
-    status: 'idle',
+  return createStore<ConnectState>((set, get) => ({
+    selfDeviceId: null,
+    selfDeviceName: 'Sonus',
+    selfDeviceType: 'SONUS_DESKTOP',
+    connectionStatus: 'disconnected',
+
+    sonusDevices: [],
+    localCastDevices: [],
+
+    activeDeviceId: null,
+    activeCastDevice: null,
+    remotePlaybackState: null,
+
+    trustedDeviceIds: [],
+    pendingPairRequest: null,
     isScanning: false,
-    discoveredDevices: [],
-    activeDevice: null,
-    receiverName: null,
-    sessionToken: null,
-    remoteState: null,
-    error: null,
     notice: null,
+    error: null,
 
-    setScanning: (isScanning) => set({ isScanning }),
+    setSelfIdentity: (deviceId, deviceName, type) =>
+      set({
+        selfDeviceId: deviceId,
+        selfDeviceName: deviceName,
+        selfDeviceType: type,
+      }),
 
-    upsertDiscoveredDevice: (device) => {
-      const stamped: DiscoveredDevice = {
-        ...device,
-        lastSeenAt: device.lastSeenAt ?? Date.now(),
-      };
+    setConnectionStatus: (connectionStatus) =>
+      set((state) => ({
+        connectionStatus,
+        // If disconnected and we were controlling another Sonus device, fall back cleanly to local
+        ...(connectionStatus === 'disconnected' &&
+        !state.activeCastDevice &&
+        state.activeDeviceId &&
+        state.activeDeviceId !== state.selfDeviceId
+          ? { activeDeviceId: state.selfDeviceId }
+          : {}),
+      })),
+
+    applySessionSnapshot: (snapshot) =>
       set((state) => {
-        const idx = state.discoveredDevices.findIndex(
-          (d) =>
-            d.id === stamped.id ||
-            (d.host === stamped.host && d.port === stamped.port)
-        );
-        if (idx >= 0) {
-          const next = [...state.discoveredDevices];
-          next[idx] = { ...next[idx], ...stamped };
-          return { discoveredDevices: next };
-        }
-        return { discoveredDevices: [...state.discoveredDevices, stamped] };
-      });
-    },
+        const mapped = snapshot.devices.map((d) => ({
+          ...d,
+          isCurrentDevice: d.deviceId === state.selfDeviceId,
+        }));
 
-    removeDiscoveredDevice: (deviceId) =>
-      set((state) => ({
-        discoveredDevices: state.discoveredDevices.filter((d) => d.id !== deviceId),
-      })),
+        // If local Cast (TV) is active on this device, keep the Cast device as active
+        const nextActiveId = state.activeCastDevice
+          ? state.activeCastDevice.deviceId
+          : snapshot.activeDeviceId ?? state.selfDeviceId;
 
-    clearDiscoveredDevices: (keepManual = true) =>
-      set((state) => ({
-        discoveredDevices: keepManual
-          ? state.discoveredDevices.filter((d) => d.source === 'manual')
-          : [],
-      })),
-
-    beginConnecting: (device) =>
-      set({
-        activeDevice: device,
-        status: 'connecting',
-        error: null,
-        notice: null,
-      }),
-
-    setAwaitingApproval: () =>
-      set({
-        status: 'awaiting_approval',
-        error: null,
-      }),
-
-    handlePairApproved: ({ sessionToken, receiverName, currentState }) =>
-      set({
-        mode: 'remote',
-        status: 'connected',
-        sessionToken,
-        receiverName,
-        remoteState: currentState,
-        error: null,
-        notice: null,
-      }),
-
-    handlePairRejected: (reason) =>
-      set({
-        mode: 'local',
-        status: 'rejected',
-        activeDevice: null,
-        receiverName: null,
-        sessionToken: null,
-        remoteState: null,
-        error: reason,
-      }),
-
-    applyRemoteStateUpdate: (remoteState) =>
-      set((state) => (state.status === 'connected' ? { remoteState } : state)),
-
-    applyOptimisticRemotePatch: (patch) =>
-      set((state) =>
-        state.mode === 'remote' && state.remoteState
-          ? { remoteState: { ...state.remoteState, ...patch } }
-          : state
-      ),
-
-    setMode: (mode, notice) =>
-      set((state) => ({
-        mode,
-        notice: notice !== undefined ? notice : state.notice,
-      })),
-
-    handleConnectionLost: (reason) =>
-      set((state) => {
-        const prevName = state.receiverName ?? state.activeDevice?.name;
-        const fallbackNotice =
-          reason ??
-          (prevName
-            ? `Utracono połączenie Wi-Fi z „${prevName}”. Powrócono do odtwarzania lokalnego.`
-            : 'Utracono połączenie Sonus Connect. Powrócono do odtwarzania lokalnego.');
         return {
-          mode: 'local',
-          status: 'disconnected',
-          activeDevice: null,
-          receiverName: null,
-          sessionToken: null,
-          remoteState: null,
-          error: null,
-          notice: fallbackNotice,
+          sonusDevices: mapped,
+          trustedDeviceIds: snapshot.trustedDeviceIds ?? state.trustedDeviceIds,
+          activeDeviceId: nextActiveId,
+          remotePlaybackState:
+            snapshot.playbackState && snapshot.playbackState.deviceId !== state.selfDeviceId
+              ? snapshot.playbackState
+              : state.remotePlaybackState,
         };
       }),
 
-    disconnectLocal: (notice) =>
-      set({
-        mode: 'local',
-        status: 'idle',
-        activeDevice: null,
-        receiverName: null,
-        sessionToken: null,
-        remoteState: null,
-        error: null,
-        notice: notice ?? null,
+    applyRemotePlaybackState: (incoming) =>
+      set((state) => {
+        if (incoming.deviceId === state.selfDeviceId) {
+          return {};
+        }
+        const nextActiveId =
+          incoming.isActive || incoming.isPlaying
+            ? incoming.deviceId
+            : state.activeDeviceId;
+        return {
+          remotePlaybackState: incoming,
+          activeDeviceId: state.activeCastDevice ? state.activeCastDevice.deviceId : nextActiveId,
+        };
       }),
 
-    setError: (error) =>
+    setLocalCastDevices: (localCastDevices) => set({ localCastDevices }),
+
+    upsertLocalCastDevice: (device) =>
+      set((state) => {
+        const idx = state.localCastDevices.findIndex((d) => d.deviceId === device.deviceId);
+        if (idx >= 0) {
+          const next = [...state.localCastDevices];
+          next[idx] = { ...next[idx], ...device, lastSeenAt: Date.now() };
+          return { localCastDevices: next };
+        }
+        return {
+          localCastDevices: [...state.localCastDevices, { ...device, lastSeenAt: Date.now() }],
+        };
+      }),
+
+    removeLocalCastDevice: (deviceId) =>
       set((state) => ({
-        error,
-        status: error ? 'error' : state.status,
+        localCastDevices: state.localCastDevices.filter((d) => d.deviceId !== deviceId),
+        activeCastDevice:
+          state.activeCastDevice?.deviceId === deviceId ? null : state.activeCastDevice,
       })),
 
-    clearMessages: () => set({ error: null, notice: null }),
+    setActiveDeviceId: (activeDeviceId) => set({ activeDeviceId }),
+
+    setActiveCastDevice: (activeCastDevice) =>
+      set((state) => ({
+        activeCastDevice,
+        activeDeviceId: activeCastDevice
+          ? activeCastDevice.deviceId
+          : state.selfDeviceId,
+      })),
+
+    setPendingPairRequest: (pendingPairRequest) => set({ pendingPairRequest }),
+    setScanning: (isScanning) => set({ isScanning }),
+    setNotice: (notice) => set({ notice }),
+    setError: (error) => set({ error }),
 
     reset: () =>
-      set({
-        mode: 'local',
-        status: 'idle',
-        isScanning: false,
-        discoveredDevices: [],
-        activeDevice: null,
-        receiverName: null,
-        sessionToken: null,
-        remoteState: null,
-        error: null,
+      set((state) => ({
+        connectionStatus: 'disconnected',
+        sonusDevices: [],
+        activeDeviceId: state.selfDeviceId,
+        activeCastDevice: null,
+        remotePlaybackState: null,
+        pendingPairRequest: null,
         notice: null,
-      }),
+        error: null,
+      })),
+
+    isRemoteMode: () => {
+      const s = get();
+      if (s.activeCastDevice) {
+        return true;
+      }
+      return Boolean(
+        s.activeDeviceId && s.selfDeviceId && s.activeDeviceId !== s.selfDeviceId
+      );
+    },
+
+    getActiveDevice: () => {
+      const s = get();
+      if (s.activeCastDevice) {
+        return s.activeCastDevice;
+      }
+      const all = s.getUnifiedDevices();
+      return (
+        all.find((d) => d.deviceId === s.activeDeviceId) ??
+        all.find((d) => d.isCurrentDevice) ??
+        null
+      );
+    },
+
+    getUnifiedDevices: () => {
+      const s = get();
+      const effectiveActiveId = s.activeCastDevice
+        ? s.activeCastDevice.deviceId
+        : s.activeDeviceId ?? s.selfDeviceId;
+
+      const selfEntry: ConnectDevice | null = s.selfDeviceId
+        ? {
+            deviceId: s.selfDeviceId,
+            deviceName:
+              s.selfDeviceType === 'SONUS_MOBILE' ? 'Ten telefon' : 'Ten komputer',
+            type: s.selfDeviceType,
+            platform: s.selfDeviceType === 'SONUS_MOBILE' ? 'mobile' : 'desktop',
+            isOnline: true,
+            isActive: effectiveActiveId === s.selfDeviceId,
+            isCurrentDevice: true,
+            trusted: true,
+            lastSeenAt: Date.now(),
+          }
+        : null;
+
+      const otherSonus = s.sonusDevices
+        .filter((d) => d.deviceId !== s.selfDeviceId && d.isOnline)
+        .map((d) => ({
+          ...d,
+          isCurrentDevice: false,
+          isActive: effectiveActiveId === d.deviceId,
+        }));
+
+      const castDevices = s.localCastDevices.map((d) => ({
+        ...d,
+        isOnline: true,
+        isCurrentDevice: false,
+        isActive: effectiveActiveId === d.deviceId,
+      }));
+
+      return [...(selfEntry ? [selfEntry] : []), ...castDevices, ...otherSonus];
+    },
   }));
 }

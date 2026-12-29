@@ -1,3 +1,3 @@
-export * from './protocol';
+export * from './types';
+export * from './stompConnectClient';
 export * from './connectStore';
-export * from './connectClient';

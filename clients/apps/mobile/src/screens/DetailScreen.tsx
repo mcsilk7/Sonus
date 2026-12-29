@@ -44,8 +44,13 @@ export function DetailScreen({
   const localCurrentTrack = useMobilePlayerStore((s) => s.currentTrack);
   const shuffle = useMobilePlayerStore((s) => s.shuffle);
   const toggleShuffle = useMobilePlayerStore((s) => s.toggleShuffle);
-  const connectMode = useMobileConnectStore((s) => s.mode);
-  const remoteTrack = useMobileConnectStore((s) => s.remoteState?.currentTrack ?? null);
+  const activeDeviceId = useMobileConnectStore((s) => s.activeDeviceId);
+  const selfDeviceId = useMobileConnectStore((s) => s.selfDeviceId);
+  const activeCastDevice = useMobileConnectStore((s) => s.activeCastDevice);
+  const remoteTrack = useMobileConnectStore((s) => s.remotePlaybackState?.currentTrack ?? null);
+  const isRemote = Boolean(
+    activeCastDevice || (activeDeviceId && selfDeviceId && activeDeviceId !== selfDeviceId)
+  );
 
   const isOnline = useMobileOfflineStore((s) => s.isOnline);
   const manualOfflineMode = useMobileOfflineStore((s) => s.manualOfflineMode);
@@ -59,7 +64,7 @@ export function DetailScreen({
   const removeDownloadedPlaylist = useMobileOfflineStore((s) => s.removeDownloadedPlaylist);
 
   const isEffectiveOffline = !isOnline || manualOfflineMode;
-  const currentTrack = connectMode === 'remote' ? remoteTrack : localCurrentTrack;
+  const currentTrack = isRemote ? (remoteTrack ?? localCurrentTrack) : localCurrentTrack;
 
   const trackCoverUrls = collection.tracks.map(
     (t) => downloadedTracks[t.id]?.localCoverUri ?? t.coverUrl

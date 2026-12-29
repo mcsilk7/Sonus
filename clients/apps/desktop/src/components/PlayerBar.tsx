@@ -1,16 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  formatDeviceAddress,
   formatDurationMs,
   type ConnectCommandAction,
-  type ConnectReceiverStatus,
-  type DiscoveredDevice,
-  type RemotePlaybackState,
+  type ConnectDevice,
+  type PlaybackStateSnapshot,
   type Track,
 } from '@sonus/shared';
 import {
   Heart,
-  Laptop,
   ListMusic,
   Loader2,
   Maximize2,
@@ -20,7 +17,6 @@ import {
   Music,
   Pause,
   Play,
-  RefreshCw,
   Repeat,
   Repeat1,
   Shuffle,
@@ -31,8 +27,6 @@ import {
   Tv,
   Volume2,
   VolumeX,
-  Wifi,
-  X,
 } from 'lucide-react';
 import {
   consumePendingSeekAfterLoad,
@@ -48,26 +42,33 @@ interface PlayerBarProps {
   onOpenArtist?: (browseId: string) => void;
   onToggleQueue: () => void;
   onToggleLike: (track: Track) => Promise<void>;
-  connectAvailable: boolean;
-  connectStatus: ConnectReceiverStatus | null;
-  activeCastDevice: DiscoveredDevice | null;
-  isPlayingOnPhone: boolean;
-  phonePlaybackState: RemotePlaybackState | null;
-  onSetDiscoverable: (enabled: boolean) => Promise<void>;
-  onDisconnectController: () => Promise<void>;
+  connectDevices: ConnectDevice[];
+  activeConnectDevice: ConnectDevice | null;
+  isRemoteMode: boolean;
+  remotePlaybackState: PlaybackStateSnapshot | null;
+  onSelectDevice: (device: ConnectDevice) => Promise<void>;
   onRefreshDevices: () => Promise<void>;
-  onCastToDevice: (device: DiscoveredDevice) => Promise<void>;
-  onCastPause: () => Promise<void>;
-  onCastResume: () => Promise<void>;
-  onCastSeek: (positionMs: number) => Promise<void>;
-  onCastSetVolume: (volume: number) => Promise<void>;
-  onStopCasting: () => Promise<void>;
-  onHandoffToPhone: () => Promise<void>;
-  onReclaimFromPhone: () => Promise<void>;
-  onSendPhoneCommand: (
+  onSendRemoteCommand: (
     action: ConnectCommandAction,
     payload?: Record<string, unknown>
   ) => Promise<void>;
+  onReclaimToThisDevice: () => Promise<void>;
+}
+
+function DeviceOutlineIcon({ type }: { type: ConnectDevice['type'] }) {
+  if (type === 'SONUS_MOBILE') {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="7" y="3" width="10" height="18" rx="2.2" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4.5" width="18" height="12" rx="2" />
+      <line x1="9" y1="20" x2="15" y2="20" />
+    </svg>
+  );
 }
 
 export function PlayerBar({
@@ -78,25 +79,17 @@ export function PlayerBar({
   onOpenArtist,
   onToggleQueue,
   onToggleLike,
-  connectAvailable,
-  connectStatus,
-  activeCastDevice,
-  isPlayingOnPhone,
-  phonePlaybackState,
-  onSetDiscoverable,
-  onDisconnectController,
+  connectDevices,
+  activeConnectDevice,
+  isRemoteMode,
+  remotePlaybackState,
+  onSelectDevice,
   onRefreshDevices,
-  onCastToDevice,
-  onCastPause,
-  onCastResume,
-  onCastSeek,
-  onCastSetVolume,
-  onStopCasting,
-  onHandoffToPhone,
-  onReclaimFromPhone,
-  onSendPhoneCommand,
+  onSendRemoteCommand,
+  onReclaimToThisDevice,
 }: PlayerBarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
@@ -127,64 +120,91 @@ export function PlayerBar({
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
 
-  const isCastingToTv = Boolean(activeCastDevice);
+  const isCastTv =
+    activeConnectDevice?.type === 'CHROMECAST' || activeConnectDevice?.type === 'DLNA';
+  const useRemoteSnapshot = isRemoteMode && !isCastTv;
   const lastForwardedUrlRef = useRef<string | null>(null);
 
-  const displayedTrack = isPlayingOnPhone
-    ? (phonePlaybackState?.currentTrack ?? currentTrack)
+  const displayedTrack = useRemoteSnapshot
+    ? (remotePlaybackState?.currentTrack ?? currentTrack)
     : currentTrack;
   const localCoverUri = useOfflineStore((s) =>
     displayedTrack ? (s.downloadedTracks[displayedTrack.id]?.localCoverUri ?? null) : null
   );
   const displayedCoverSrc = localCoverUri ?? displayedTrack?.coverUrl ?? null;
-  const isPlayingOfflineFile = Boolean(resolvedAudioUrl?.startsWith('sonus-offline://'));
-  const displayedIsPlaying = isPlayingOnPhone
-    ? Boolean(phonePlaybackState?.isPlaying)
+  const isPlayingOfflineFile = Boolean(
+    !isRemoteMode && resolvedAudioUrl?.startsWith('sonus-offline://')
+  );
+  const displayedIsPlaying = useRemoteSnapshot
+    ? Boolean(remotePlaybackState?.isPlaying)
     : isPlaying;
-  const displayedPositionMs = isPlayingOnPhone
-    ? (phonePlaybackState?.positionMs ?? 0)
+  const displayedPositionMs = useRemoteSnapshot
+    ? (remotePlaybackState?.positionMs ?? 0)
     : positionMs;
-  const displayedDurationMs = isPlayingOnPhone
-    ? (phonePlaybackState?.durationMs || displayedTrack?.durationMs || 0)
+  const displayedDurationMs = useRemoteSnapshot
+    ? (remotePlaybackState?.durationMs || displayedTrack?.durationMs || 0)
     : (durationMs || currentTrack?.durationMs || 0);
-  const displayedVolume = isPlayingOnPhone
-    ? (phonePlaybackState?.volume ?? volume)
+  const displayedVolume = useRemoteSnapshot
+    ? (remotePlaybackState?.volume ?? volume)
     : isMuted
       ? 0
       : volume;
 
+  // Close "Odtwarzaj na" popover on outside click or Escape
+  useEffect(() => {
+    if (!connectMenuOpen) {
+      return;
+    }
+    const handlePointerDown = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setConnectMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setConnectMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [connectMenuOpen]);
+
   const handleSeek = (nextPositionMs: number) => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand('SEEK', { positionMs: Math.max(0, Math.round(nextPositionMs)) });
+    const clamped = Math.max(0, Math.round(nextPositionMs));
+    if (isRemoteMode) {
+      void onSendRemoteCommand('SEEK', { positionMs: clamped });
       return;
     }
     const audio = audioRef.current;
-    if (audio && Number.isFinite(nextPositionMs)) {
-      audio.currentTime = Math.max(0, nextPositionMs / 1000);
-      setProgress(nextPositionMs);
-    }
-    if (isCastingToTv) {
-      void onCastSeek(nextPositionMs);
+    if (audio && Number.isFinite(clamped)) {
+      audio.currentTime = clamped / 1000;
+      setProgress(clamped);
     }
   };
 
   useEffect(() => {
     registerAudioSeekHandler((ms) => {
-      const audio = audioRef.current;
-      if (audio && Number.isFinite(ms)) {
-        audio.currentTime = Math.max(0, ms / 1000);
-        setProgress(ms);
+      const clamped = Math.max(0, Math.round(ms));
+      if (isRemoteMode) {
+        void onSendRemoteCommand('SEEK', { positionMs: clamped });
+        return;
       }
-      if (activeCastDevice) {
-        void onCastSeek(ms);
+      const audio = audioRef.current;
+      if (audio && Number.isFinite(clamped)) {
+        audio.currentTime = clamped / 1000;
+        setProgress(clamped);
       }
     });
     return () => {
       registerAudioSeekHandler(null);
     };
-  }, [activeCastDevice, onCastSeek, setProgress]);
+  }, [isRemoteMode, onSendRemoteCommand, setProgress]);
 
-  // Load local audio element (muted while casting to TV; forwarded to Phone when Phone is active player)
+  // Load local audio element (never plays locally when in remote mode)
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) {
@@ -198,9 +218,8 @@ export function PlayerBar({
       return;
     }
 
-    // When the user picks a new track anywhere in Desktop while Phone is the active player,
-    // forward it straight to the Phone instead of playing locally on the PC!
-    if (isPlayingOnPhone) {
+    // If user picks a track on Desktop while playing on Phone/TV -> forward to active device
+    if (isRemoteMode) {
       audio.pause();
       if (lastForwardedUrlRef.current !== resolvedAudioUrl) {
         lastForwardedUrlRef.current = resolvedAudioUrl;
@@ -214,16 +233,14 @@ export function PlayerBar({
               : q.findIndex((t) => t.id === s.currentTrack?.id)
           );
           s.setIsPlaying(false);
-          void onSendPhoneCommand('SYNC_QUEUE', {
-            queue: q,
-            currentIndex: idx,
-            autoPlay: true,
-            positionMs: 0,
-          });
-          void onSendPhoneCommand('PLAY_TRACK', {
-            sonusId: s.currentTrack.id,
+          if (!isCastTv) {
+            void onSendRemoteCommand('SYNC_QUEUE', { queue: q, currentIndex: idx });
+          }
+          void onSendRemoteCommand('PLAY_TRACK', {
+            trackId: s.currentTrack.id,
             positionMs: 0,
             track: s.currentTrack,
+            queue: q,
           });
         }
       }
@@ -238,79 +255,65 @@ export function PlayerBar({
         setIsPlaying(false);
       });
     }
-
-    // If casting to a TV, automatically send the newly selected track to the TV
-    if (activeCastDevice) {
-      void onCastToDevice(activeCastDevice);
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedAudioUrl]);
 
-  // Ensure local <audio> stays paused whenever playback switches onto the Phone
+  // Ensure local <audio> stays paused whenever playback switches to another device
   useEffect(() => {
-    if (isPlayingOnPhone) {
+    if (isRemoteMode) {
       lastForwardedUrlRef.current = resolvedAudioUrl;
       audioRef.current?.pause();
     }
-  }, [isPlayingOnPhone, resolvedAudioUrl]);
+  }, [isRemoteMode, resolvedAudioUrl]);
 
-  // Sync play/pause both locally and on active TV
+  // Sync play/pause locally
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !resolvedAudioUrl || isPlayingOnPhone) {
+    if (!audio || !resolvedAudioUrl || isRemoteMode) {
       return;
     }
     if (isPlaying) {
       void audio.play().catch(() => {
         setIsPlaying(false);
       });
-      if (activeCastDevice) {
-        void onCastResume();
-      }
     } else {
       audio.pause();
-      if (activeCastDevice) {
-        void onCastPause();
-      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, resolvedAudioUrl, isPlayingOnPhone]);
+  }, [isPlaying, resolvedAudioUrl, isRemoteMode]);
 
-  // Mute local <audio> while casting to TV or playing on Phone, and forward volume to TV
+  // Keep local <audio> volume & mute in sync
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) {
       return;
     }
     audio.volume = volume;
-    audio.muted = isMuted || isCastingToTv || isPlayingOnPhone;
-    if (isCastingToTv && !isPlayingOnPhone) {
-      void onCastSetVolume(isMuted ? 0 : volume);
-    }
-  }, [volume, isMuted, isCastingToTv, isPlayingOnPhone, onCastSetVolume]);
+    audio.muted = isMuted || isRemoteMode;
+  }, [volume, isMuted, isRemoteMode]);
 
   const handlePlayPauseClick = () => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand(displayedIsPlaying ? 'PAUSE' : 'RESUME');
+    if (isRemoteMode) {
+      void onSendRemoteCommand(displayedIsPlaying ? 'PAUSE' : 'RESUME');
       return;
     }
     togglePlayPause();
   };
 
   const handleNextClick = () => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand('NEXT');
+    if (isRemoteMode) {
+      void onSendRemoteCommand('NEXT');
       return;
     }
     void nextTrack(true);
   };
 
   const handlePreviousClick = () => {
-    if (isPlayingOnPhone) {
+    if (isRemoteMode) {
       if (displayedPositionMs > 3000) {
-        void onSendPhoneCommand('SEEK', { positionMs: 0 });
+        void onSendRemoteCommand('SEEK', { positionMs: 0 });
       } else {
-        void onSendPhoneCommand('PREV');
+        void onSendRemoteCommand('PREV');
       }
       return;
     }
@@ -318,32 +321,29 @@ export function PlayerBar({
     if (audio && audio.currentTime > 3) {
       audio.currentTime = 0;
       setProgress(0);
-      if (isCastingToTv) {
-        void onCastSeek(0);
-      }
       return;
     }
     void previousTrack();
   };
 
   const handleVolumeChange = (nextVol: number) => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand('SET_VOLUME', { volume: nextVol });
+    if (isRemoteMode) {
+      void onSendRemoteCommand('SET_VOLUME', { volume: nextVol });
       return;
     }
     setVolume(nextVol);
   };
 
   const handleMuteClick = () => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand('SET_VOLUME', { volume: displayedVolume > 0 ? 0 : 0.85 });
+    if (isRemoteMode) {
+      void onSendRemoteCommand('SET_VOLUME', { volume: displayedVolume > 0 ? 0 : 0.85 });
       return;
     }
     toggleMute();
   };
 
   const onEnded = async () => {
-    if (isPlayingOnPhone) {
+    if (isRemoteMode) {
       return;
     }
     const audio = audioRef.current;
@@ -353,9 +353,6 @@ export function PlayerBar({
       void audio.play().catch(() => {
         setIsPlaying(false);
       });
-      if (activeCastDevice) {
-        void onCastToDevice(activeCastDevice);
-      }
     }
   };
 
@@ -363,89 +360,36 @@ export function PlayerBar({
   const progressPct = Math.min(100, Math.max(0, (displayedPositionMs / maxDuration) * 100));
   const volumePct = Math.round(displayedVolume * 100);
 
-  const connectedController = connectStatus?.connectedController ?? null;
-  const nearbyDevices = connectStatus?.nearbyDevices ?? [];
-  const tvDevices = nearbyDevices.filter(
-    (d) => d.kind === 'chromecast' || d.kind === 'dlna'
-  );
-  const sonusApps = nearbyDevices.filter((d) => !d.kind || d.kind === 'sonus');
-
   const handleOpenConnectMenu = () => {
     const next = !connectMenuOpen;
     setConnectMenuOpen(next);
-    if (next && connectAvailable) {
+    if (next) {
       void onRefreshDevices();
     }
   };
 
   return (
     <div className="player-shell">
-      {/* Banner when casting audio to a TV */}
-      {activeCastDevice && (
+      {isRemoteMode && activeConnectDevice && (
         <div className="connect-active-bar">
           <div className="connect-active-info">
             <span className="connect-live-dot" />
-            <Tv size={14} color="#FF9166" />
+            {activeConnectDevice.type === 'SONUS_MOBILE' ? (
+              <Smartphone size={14} color="#FF9166" />
+            ) : (
+              <Tv size={14} color="#FF9166" />
+            )}
             <span>
-              Odtwarzanie na TV: <strong>{activeCastDevice.name}</strong>
+              Odtwarzanie na: <strong>{activeConnectDevice.deviceName}</strong>
             </span>
           </div>
           <button
             type="button"
             className="connect-disconnect-btn"
-            onClick={() => void onStopCasting()}
+            onClick={() => void onReclaimToThisDevice()}
           >
             Przełącz na ten komputer
           </button>
-        </div>
-      )}
-
-      {/* Banner when phone is the active player */}
-      {isPlayingOnPhone && connectedController && (
-        <div className="connect-active-bar">
-          <div className="connect-active-info">
-            <span className="connect-live-dot" />
-            <Smartphone size={14} color="#FF9166" />
-            <span>
-              Odtwarzanie na: <strong>{connectedController.deviceName}</strong>
-            </span>
-          </div>
-          <button
-            type="button"
-            className="connect-disconnect-btn"
-            onClick={() => void onReclaimFromPhone()}
-          >
-            Przełącz na ten komputer
-          </button>
-        </div>
-      )}
-
-      {/* Banner when a phone is linked as a remote controller for this computer */}
-      {!isPlayingOnPhone && connectedController && (
-        <div className="connect-active-bar">
-          <div className="connect-active-info">
-            <span className="connect-live-dot" />
-            <Wifi size={14} color="#FF9166" />
-            <span>
-              Połączono z: <strong>{connectedController.deviceName}</strong>
-            </span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <button
-              type="button"
-              className="connect-disconnect-btn"
-              onClick={() => void onHandoffToPhone()}
-            >
-              Odtwarzaj na telefonie
-            </button>
-            <button
-              type="button"
-              className="connect-disconnect-btn"
-              onClick={() => void onDisconnectController()}
-            >
-              Rozłącz
-            </button>
-          </div>
         </div>
       )}
 
@@ -478,7 +422,7 @@ export function PlayerBar({
           }}
         />
 
-        {/* Left: Now Playing (click cover or title to open full Desktop Player) */}
+        {/* Left: Now Playing */}
         <div className="player-now">
           <button
             type="button"
@@ -502,7 +446,7 @@ export function PlayerBar({
                 {displayedTrack ? displayedTrack.title : 'Nic nie jest odtwarzane'}
               </div>
               <div className="track-artist" style={{ fontSize: 12 }}>
-                {error && !isPlayingOnPhone ? (
+                {error && !isRemoteMode ? (
                   <span style={{ color: '#e5645a' }}>{error}</span>
                 ) : displayedTrack ? (
                   displayedTrack.artistBrowseId && onOpenArtist ? (
@@ -551,7 +495,7 @@ export function PlayerBar({
               className={`icon-btn ${shuffle ? 'active' : ''}`}
               title="Losowo"
               onClick={toggleShuffle}
-              disabled={!displayedTrack}
+              disabled={!displayedTrack || isRemoteMode}
             >
               <Shuffle size={16} />
             </button>
@@ -572,9 +516,9 @@ export function PlayerBar({
               className="play-btn-circle"
               title={displayedIsPlaying ? 'Pauza' : 'Odtwórz'}
               onClick={handlePlayPauseClick}
-              disabled={!displayedTrack || (!isPlayingOnPhone && isLoadingTrack)}
+              disabled={!displayedTrack || (!isRemoteMode && isLoadingTrack)}
             >
-              {!isPlayingOnPhone && isLoadingTrack ? (
+              {!isRemoteMode && isLoadingTrack ? (
                 <Loader2 size={16} />
               ) : displayedIsPlaying ? (
                 <Pause size={16} fill="currentColor" />
@@ -599,7 +543,7 @@ export function PlayerBar({
               className={`icon-btn ${repeatMode !== 'OFF' ? 'active' : ''}`}
               title={`Powtarzanie: ${repeatMode}`}
               onClick={cycleRepeatMode}
-              disabled={!displayedTrack}
+              disabled={!displayedTrack || isRemoteMode}
             >
               {repeatMode === 'ONE' ? <Repeat1 size={16} /> : <Repeat size={16} />}
             </button>
@@ -619,26 +563,20 @@ export function PlayerBar({
                 min={0}
                 max={maxDuration}
                 value={Math.min(displayedPositionMs, maxDuration)}
-                disabled={!displayedTrack || (!isPlayingOnPhone && isLoadingTrack)}
+                disabled={!displayedTrack || (!isRemoteMode && isLoadingTrack)}
                 onChange={(e) => handleSeek(Number(e.target.value))}
               />
             </div>
-            <span className="time-label">
-              {formatDurationMs(displayedDurationMs)}
-            </span>
+            <span className="time-label">{formatDurationMs(displayedDurationMs)}</span>
           </div>
         </div>
 
-        {/* Right: Autoplay + Devices (TV & Apps in LAN) + Queue + Volume */}
+        {/* Right: Autoplay + Odtwarzaj na + Lyrics + Queue + Volume */}
         <div className="player-right">
           <button
             type="button"
             className={`autoplay-pill ${autoplayEnabled ? 'active' : ''}`}
-            title={
-              autoplayEnabled
-                ? 'Autoplay AI włączony'
-                : 'Autoplay AI wyłączony'
-            }
+            title={autoplayEnabled ? 'Autoplay AI włączony' : 'Autoplay AI wyłączony'}
             onClick={toggleAutoplay}
           >
             <Sparkles size={13} />
@@ -661,236 +599,54 @@ export function PlayerBar({
             </span>
           )}
 
-          {/* Simplified Devices Bar Popover (This PC + TVs + Sonus Apps in same Wi-Fi) */}
-          <div className="connect-popover-anchor">
+          {/* Minimal "Odtwarzaj na" Popover */}
+          <div className="connect-popover-anchor" ref={popoverRef}>
             <button
               type="button"
-              className={`icon-btn ${activeCastDevice || connectedController || connectMenuOpen ? 'active' : ''}`}
-              title="Urządzenia i telewizory w sieci Wi-Fi"
+              className={`icon-btn ${isRemoteMode || connectMenuOpen ? 'active' : ''}`}
+              title="Odtwarzaj na"
               onClick={handleOpenConnectMenu}
             >
               <MonitorSpeaker size={17} />
             </button>
 
             {connectMenuOpen && (
-              <div className="connect-popover">
-                <div className="connect-popover-header">
-                  <span>Odtwarzaj na</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    {connectAvailable && (
+              <div className="connect-popover" role="dialog" aria-label="Odtwarzaj na">
+                <div className="connect-popover-handle" />
+                <div className="connect-popover-title">Odtwarzaj na</div>
+
+                <div className="connect-device-list">
+                  {connectDevices.map((device, index) => {
+                    const displayName = device.isCurrentDevice
+                      ? 'Ten komputer'
+                      : device.deviceName;
+                    const subtitle = device.isActive
+                      ? 'Odtwarza teraz'
+                      : 'Dostępne w sieci Wi-Fi';
+                    return (
                       <button
+                        key={device.deviceId}
                         type="button"
-                        className="icon-btn"
-                        style={{ width: 26, height: 26 }}
-                        title="Odśwież listę urządzeń w sieci"
-                        onClick={() => void onRefreshDevices()}
+                        className={`connect-device-row ${
+                          index < connectDevices.length - 1 ? 'with-divider' : ''
+                        }`}
+                        onClick={() => {
+                          void onSelectDevice(device);
+                          setConnectMenuOpen(false);
+                        }}
                       >
-                        <RefreshCw size={13} />
+                        <div className="connect-device-icon">
+                          <DeviceOutlineIcon type={device.type} />
+                        </div>
+                        <div className="connect-device-meta">
+                          <div className="connect-device-name">{displayName}</div>
+                          <div className="connect-device-sub">{subtitle}</div>
+                        </div>
+                        {device.isActive && <span className="connect-online-dot" />}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ width: 26, height: 26 }}
-                      onClick={() => setConnectMenuOpen(false)}
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
+                    );
+                  })}
                 </div>
-
-                {!connectAvailable ? (
-                  <p className="connect-popover-hint">
-                    Wykrywanie telewizorów i urządzeń w sieci Wi-Fi działa w aplikacji desktopowej
-                    Electron.
-                  </p>
-                ) : (
-                  <>
-                    {/* This computer */}
-                    <button
-                      type="button"
-                      className={`connect-device-row ${!activeCastDevice && !isPlayingOnPhone ? 'active' : ''}`}
-                      onClick={() => {
-                        if (activeCastDevice) {
-                          void onStopCasting();
-                        } else if (isPlayingOnPhone) {
-                          void onReclaimFromPhone();
-                        }
-                      }}
-                    >
-                      <div className="connect-device-icon">
-                        <Laptop size={16} />
-                      </div>
-                      <div className="connect-device-meta">
-                        <div className="connect-device-name">
-                          {connectStatus?.deviceName ?? 'Ten komputer'}
-                        </div>
-                        <div className="connect-device-sub">
-                          {!activeCastDevice && !isPlayingOnPhone
-                            ? 'Odtwarza teraz lokalnie'
-                            : 'Kliknij, aby przełączyć dźwięk tutaj'}
-                        </div>
-                      </div>
-                      {!activeCastDevice && !isPlayingOnPhone && (
-                        <span className="connect-online-dot" />
-                      )}
-                    </button>
-
-                    {/* Smart TVs & Speakers (Google Cast + DLNA) */}
-                    <div className="connect-group-label">TELEWIZORY I GŁOŚNIKI W SIECI</div>
-                    {tvDevices.length === 0 ? (
-                      <div className="connect-popover-hint">
-                        Nie znaleziono telewizorów w sieci Wi-Fi. Upewnij się, że TV jest włączony
-                        w tej samej sieci i kliknij odśwież.
-                      </div>
-                    ) : (
-                      <div className="connect-device-list">
-                        {tvDevices.map((tv) => {
-                          const isActive = activeCastDevice?.id === tv.id;
-                          return (
-                            <button
-                              key={tv.id}
-                              type="button"
-                              className={`connect-device-row ${isActive ? 'active' : ''}`}
-                              onClick={() => {
-                                if (isActive) {
-                                  void onStopCasting();
-                                } else {
-                                  void onCastToDevice(tv);
-                                }
-                              }}
-                            >
-                              <div className="connect-device-icon">
-                                <Tv size={16} />
-                              </div>
-                              <div className="connect-device-meta">
-                                <div className="connect-device-name">{tv.name}</div>
-                                <div className="connect-device-sub">
-                                  {isActive
-                                    ? 'Odtwarza dźwięk z Sonus'
-                                    : `${tv.kind === 'chromecast' ? 'Google Cast' : 'Smart TV (DLNA)'}${tv.model ? ` · ${tv.model}` : ''}`}
-                                </div>
-                              </div>
-                              {isActive ? (
-                                <span className="connect-online-dot" />
-                              ) : (
-                                <span className="connect-cast-cta">Wyślij</span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Sonus apps in LAN (clickable Phone player + other apps) */}
-                    <div className="connect-group-label">APLIKACJE SONUS W SIECI</div>
-                    {connectedController && (
-                      <div
-                        className={`connect-device-row ${isPlayingOnPhone ? 'active' : ''}`}
-                        style={{ cursor: 'default' }}
-                      >
-                        <button
-                          type="button"
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 10,
-                            flex: 1,
-                            minWidth: 0,
-                            background: 'transparent',
-                            border: 'none',
-                            padding: 0,
-                            color: 'inherit',
-                            textAlign: 'left',
-                            cursor: isPlayingOnPhone ? 'default' : 'pointer',
-                          }}
-                          onClick={() => {
-                            if (!isPlayingOnPhone) {
-                              void onHandoffToPhone();
-                              setConnectMenuOpen(false);
-                            }
-                          }}
-                        >
-                          <div className="connect-device-icon">
-                            <Smartphone size={16} />
-                          </div>
-                          <div className="connect-device-meta">
-                            <div className="connect-device-name">
-                              {connectedController.deviceName}
-                            </div>
-                            <div className="connect-device-sub">
-                              {isPlayingOnPhone
-                                ? 'Odtwarza teraz na telefonie'
-                                : 'Kliknij, aby odtwarzać na tym telefonie'}
-                            </div>
-                          </div>
-                        </button>
-                        {isPlayingOnPhone ? (
-                          <span className="connect-online-dot" />
-                        ) : (
-                          <button
-                            type="button"
-                            className="connect-cast-cta"
-                            style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}
-                            onClick={() => {
-                              void onHandoffToPhone();
-                              setConnectMenuOpen(false);
-                            }}
-                          >
-                            Przełącz
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn-danger"
-                          style={{ padding: '4px 8px', fontSize: 11 }}
-                          onClick={() => void onDisconnectController()}
-                        >
-                          Rozłącz
-                        </button>
-                      </div>
-                    )}
-
-                    {sonusApps.length > 0 ? (
-                      <div className="connect-device-list">
-                        {sonusApps.map((appDev) => (
-                          <div key={appDev.id} className="connect-device-row">
-                            <div className="connect-device-icon">
-                              <Wifi size={15} />
-                            </div>
-                            <div className="connect-device-meta">
-                              <div className="connect-device-name">{appDev.name}</div>
-                              <div className="connect-device-sub">
-                                Sonus · {formatDeviceAddress(appDev.host, appDev.port)}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : !connectedController ? (
-                      <div className="connect-popover-hint">
-                        Inne urządzenia z Sonus w tej samej sieci Wi-Fi pojawią się tutaj
-                        automatycznie ({connectStatus ? formatDeviceAddress(connectStatus.host, connectStatus.port) : ''}).
-                      </div>
-                    ) : null}
-
-                    {/* Compact discoverability switch */}
-                    <label className="connect-toggle-row" style={{ paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-                      <span style={{ fontSize: 12 }}>Widoczność w sieci Wi-Fi</span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={Boolean(connectStatus?.discoverable)}
-                        className={`switch-track ${connectStatus?.discoverable ? 'on' : ''}`}
-                        onClick={() =>
-                          void onSetDiscoverable(!(connectStatus?.discoverable ?? false))
-                        }
-                      >
-                        <span className="switch-knob" />
-                      </button>
-                    </label>
-                  </>
-                )}
               </div>
             )}
           </div>

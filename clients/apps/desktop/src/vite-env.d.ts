@@ -1,60 +1,50 @@
 /// <reference types="vite/client" />
 
 import type {
-  CastMediaPayload,
-  ConnectCommandAction,
-  ConnectReceiverStatus,
   DownloadFileResult,
   DownloadProgressInfo,
   OfflineMetadataSnapshot,
-  PendingPairRequest,
-  RemotePlaybackState,
   StorageUsageInfo,
 } from '@sonus/shared';
 
-export interface DesktopIncomingCommand {
-  action: ConnectCommandAction;
-  payload?: Record<string, unknown>;
+export interface DesktopCastDeviceRaw {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  kind: 'chromecast' | 'dlna' | 'sonus';
+  model?: string;
+  location?: string;
 }
 
-export interface SonusDesktopConnectBridge {
-  getStatus: () => Promise<ConnectReceiverStatus | null>;
-  setDiscoverable: (enabled: boolean) => Promise<ConnectReceiverStatus | null>;
-  setAccount: (userId: string | null) => Promise<ConnectReceiverStatus | null>;
-  respondToPairRequest: (
-    requestId: string,
-    allow: boolean
-  ) => Promise<ConnectReceiverStatus | null>;
-  disconnectController: () => Promise<ConnectReceiverStatus | null>;
-  refreshDevices: () => Promise<ConnectReceiverStatus | null>;
-  castPlay: (
+export interface DesktopCastStatusPayload {
+  devices: DesktopCastDeviceRaw[];
+  activeDevice: DesktopCastDeviceRaw | null;
+}
+
+export interface DesktopCastMediaRequest {
+  url: string;
+  title: string;
+  artist: string;
+  coverUrl?: string | null;
+  mimeType?: string | null;
+  durationMs?: number;
+  positionMs?: number;
+}
+
+export interface SonusDesktopCastBridge {
+  getStatus: () => Promise<DesktopCastStatusPayload | null>;
+  refreshDevices: () => Promise<DesktopCastStatusPayload | null>;
+  play: (
     deviceId: string,
-    media: CastMediaPayload
-  ) => Promise<ConnectReceiverStatus | null>;
-  castPause: () => Promise<ConnectReceiverStatus | null>;
-  castResume: () => Promise<ConnectReceiverStatus | null>;
-  castSeek: (positionMs: number) => Promise<ConnectReceiverStatus | null>;
-  castSetVolume: (volume: number) => Promise<ConnectReceiverStatus | null>;
-  castStop: () => Promise<ConnectReceiverStatus | null>;
-  handoffToPhone: (payload: {
-    track: unknown;
-    queue: unknown[];
-    currentIndex: number;
-    positionMs: number;
-    autoPlay: boolean;
-  }) => Promise<boolean>;
-  reclaimFromPhone: () => Promise<boolean>;
-  sendPhoneCommand: (
-    action: ConnectCommandAction,
-    payload?: Record<string, unknown>
-  ) => Promise<boolean>;
-  sendStateUpdate: (state: RemotePlaybackState) => void;
-  onStatusChanged: (cb: (status: ConnectReceiverStatus) => void) => () => void;
-  onPairRequest: (cb: (request: PendingPairRequest) => void) => () => void;
-  onCommand: (cb: (command: DesktopIncomingCommand) => void) => () => void;
-  onControllerStateUpdate: (
-    cb: (payload: { activeOnController: boolean; state: RemotePlaybackState }) => void
-  ) => () => void;
+    media: DesktopCastMediaRequest
+  ) => Promise<DesktopCastStatusPayload | null>;
+  pause: () => Promise<DesktopCastStatusPayload | null>;
+  resume: () => Promise<DesktopCastStatusPayload | null>;
+  seek: (positionMs: number) => Promise<DesktopCastStatusPayload | null>;
+  setVolume: (volume: number) => Promise<DesktopCastStatusPayload | null>;
+  stop: () => Promise<DesktopCastStatusPayload | null>;
+  onStatusChanged: (cb: (status: DesktopCastStatusPayload) => void) => () => void;
 }
 
 export interface SonusDesktopOfflineBridge {
@@ -78,7 +68,8 @@ export interface SonusDesktopOfflineBridge {
 
 export interface SonusDesktopBridge {
   platform: string;
-  connect?: SonusDesktopConnectBridge;
+  hostname?: string;
+  cast?: SonusDesktopCastBridge;
   offline?: SonusDesktopOfflineBridge;
 }
 

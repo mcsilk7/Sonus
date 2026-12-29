@@ -3,8 +3,8 @@ import {
   formatDurationMs,
   formatProviderLabel,
   type ConnectCommandAction,
-  type DiscoveredDevice,
-  type RemotePlaybackState,
+  type ConnectDevice,
+  type PlaybackStateSnapshot,
   type Track,
 } from '@sonus/shared';
 import {
@@ -36,15 +36,13 @@ import { LyricsPanel } from './LyricsPanel';
 
 interface NowPlayingViewProps {
   initialTab?: 'queue' | 'lyrics';
-  activeCastDevice: DiscoveredDevice | null;
-  isPlayingOnPhone: boolean;
-  phoneDeviceName: string | null;
-  phonePlaybackState: RemotePlaybackState | null;
+  activeConnectDevice: ConnectDevice | null;
+  isRemoteMode: boolean;
+  remotePlaybackState: PlaybackStateSnapshot | null;
   onBack: () => void;
   onToggleLike: (track: Track) => Promise<void>;
-  onStopCasting: () => Promise<void>;
-  onReclaimFromPhone: () => Promise<void>;
-  onSendPhoneCommand: (
+  onReclaimToThisDevice: () => Promise<void>;
+  onSendRemoteCommand: (
     action: ConnectCommandAction,
     payload?: Record<string, unknown>
   ) => Promise<void>;
@@ -55,15 +53,13 @@ interface NowPlayingViewProps {
 
 export function NowPlayingView({
   initialTab = 'queue',
-  activeCastDevice,
-  isPlayingOnPhone,
-  phoneDeviceName,
-  phonePlaybackState,
+  activeConnectDevice,
+  isRemoteMode,
+  remotePlaybackState,
   onBack,
   onToggleLike,
-  onStopCasting,
-  onReclaimFromPhone,
-  onSendPhoneCommand,
+  onReclaimToThisDevice,
+  onSendRemoteCommand,
   onGoToLibrary,
   onOpenArtist,
   onOpenAlbum,
@@ -121,28 +117,32 @@ export function NowPlayingView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onBack]);
 
-  const currentTrack = isPlayingOnPhone
-    ? (phonePlaybackState?.currentTrack ?? localCurrentTrack)
+  const isCastTv =
+    activeConnectDevice?.type === 'CHROMECAST' || activeConnectDevice?.type === 'DLNA';
+  const useRemoteSnapshot = isRemoteMode && !isCastTv;
+
+  const currentTrack = useRemoteSnapshot
+    ? (remotePlaybackState?.currentTrack ?? localCurrentTrack)
     : localCurrentTrack;
-  const isPlaying = isPlayingOnPhone
-    ? Boolean(phonePlaybackState?.isPlaying)
+  const isPlaying = useRemoteSnapshot
+    ? Boolean(remotePlaybackState?.isPlaying)
     : localIsPlaying;
-  const positionMs = isPlayingOnPhone
-    ? (phonePlaybackState?.positionMs ?? 0)
+  const positionMs = useRemoteSnapshot
+    ? (remotePlaybackState?.positionMs ?? 0)
     : localPositionMs;
-  const durationMs = isPlayingOnPhone
-    ? (phonePlaybackState?.durationMs || currentTrack?.durationMs || 0)
+  const durationMs = useRemoteSnapshot
+    ? (remotePlaybackState?.durationMs || currentTrack?.durationMs || 0)
     : (localDurationMs || localCurrentTrack?.durationMs || 0);
-  const volume = isPlayingOnPhone
-    ? (phonePlaybackState?.volume ?? localVolume)
+  const volume = useRemoteSnapshot
+    ? (remotePlaybackState?.volume ?? localVolume)
     : isMuted
       ? 0
       : localVolume;
-  const queue = isPlayingOnPhone
-    ? (phonePlaybackState?.queue ?? localQueue)
+  const queue = useRemoteSnapshot
+    ? (remotePlaybackState?.queue ?? localQueue)
     : localQueue;
-  const currentIndex = isPlayingOnPhone
-    ? (phonePlaybackState?.currentIndex ?? localCurrentIndex)
+  const currentIndex = useRemoteSnapshot
+    ? (remotePlaybackState?.currentIndex ?? localCurrentIndex)
     : localCurrentIndex;
 
   const isDownloaded = currentTrack ? Boolean(downloadedTracks[currentTrack.id]) : false;
@@ -151,7 +151,7 @@ export function NowPlayingView({
     ? (downloadedTracks[currentTrack.id]?.localCoverUri ?? currentTrack.coverUrl)
     : null;
   const isPlayingOfflineFile = Boolean(
-    !isPlayingOnPhone && resolvedAudioUrl?.startsWith('sonus-offline://')
+    !isRemoteMode && resolvedAudioUrl?.startsWith('sonus-offline://')
   );
 
   const maxDuration = Math.max(durationMs, currentTrack?.durationMs ?? 0, 1);
@@ -159,27 +159,27 @@ export function NowPlayingView({
   const volumePct = Math.round(volume * 100);
 
   const handlePlayPause = () => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand(isPlaying ? 'PAUSE' : 'RESUME');
+    if (isRemoteMode) {
+      void onSendRemoteCommand(isPlaying ? 'PAUSE' : 'RESUME');
       return;
     }
     togglePlayPause();
   };
 
   const handleNext = () => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand('NEXT');
+    if (isRemoteMode) {
+      void onSendRemoteCommand('NEXT');
       return;
     }
     void nextTrack(true);
   };
 
   const handlePrev = () => {
-    if (isPlayingOnPhone) {
+    if (isRemoteMode) {
       if (positionMs > 3000) {
-        void onSendPhoneCommand('SEEK', { positionMs: 0 });
+        void onSendRemoteCommand('SEEK', { positionMs: 0 });
       } else {
-        void onSendPhoneCommand('PREV');
+        void onSendRemoteCommand('PREV');
       }
       return;
     }
@@ -192,24 +192,24 @@ export function NowPlayingView({
 
   const handleSeek = (nextMs: number) => {
     const clamped = Math.max(0, Math.round(nextMs));
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand('SEEK', { positionMs: clamped });
+    if (isRemoteMode) {
+      void onSendRemoteCommand('SEEK', { positionMs: clamped });
       return;
     }
     requestImmediateAudioSeek(clamped);
   };
 
   const handleVolumeChange = (nextVol: number) => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand('SET_VOLUME', { volume: nextVol });
+    if (isRemoteMode) {
+      void onSendRemoteCommand('SET_VOLUME', { volume: nextVol });
       return;
     }
     setVolume(nextVol);
   };
 
   const handleMuteToggle = () => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand('SET_VOLUME', { volume: volume > 0 ? 0 : 0.85 });
+    if (isRemoteMode) {
+      void onSendRemoteCommand('SET_VOLUME', { volume: volume > 0 ? 0 : 0.85 });
       return;
     }
     toggleMute();
@@ -234,8 +234,8 @@ export function NowPlayingView({
   };
 
   const handleSelectQueueItem = (track: Track, idx: number) => {
-    if (isPlayingOnPhone) {
-      void onSendPhoneCommand('PLAY_TRACK', { sonusId: track.id, positionMs: 0, track });
+    if (isRemoteMode) {
+      void onSendRemoteCommand('PLAY_TRACK', { trackId: track.id, positionMs: 0, track });
       return;
     }
     void playIndex(idx, true);
@@ -297,24 +297,19 @@ export function NowPlayingView({
               {playback.mode === 'PRESIGNED_URL' ? 'R2' : 'Stream'}
             </span>
           ) : null}
-          {activeCastDevice && (
+          {isRemoteMode && activeConnectDevice && (
             <button
               type="button"
               className="now-playing-output-pill"
-              onClick={() => void onStopCasting()}
-              title="Kliknij, aby wrócić na ten komputer"
-            >
-              <Tv size={13} /> TV: {activeCastDevice.name}
-            </button>
-          )}
-          {isPlayingOnPhone && phoneDeviceName && (
-            <button
-              type="button"
-              className="now-playing-output-pill"
-              onClick={() => void onReclaimFromPhone()}
+              onClick={() => void onReclaimToThisDevice()}
               title="Kliknij, aby przełączyć na ten komputer"
             >
-              <Smartphone size={13} /> {phoneDeviceName}
+              {activeConnectDevice.type === 'SONUS_MOBILE' ? (
+                <Smartphone size={13} />
+              ) : (
+                <Tv size={13} />
+              )}{' '}
+              {activeConnectDevice.deviceName}
             </button>
           )}
         </div>
@@ -412,7 +407,7 @@ export function NowPlayingView({
             </div>
           </div>
 
-          {error && !isPlayingOnPhone && (
+          {error && !isRemoteMode && (
             <div className="alert-error" style={{ width: '100%' }}>
               {error}
             </div>
@@ -430,7 +425,7 @@ export function NowPlayingView({
                 min={0}
                 max={maxDuration}
                 value={Math.min(positionMs, maxDuration)}
-                disabled={!isPlayingOnPhone && isLoadingTrack}
+                disabled={!isRemoteMode && isLoadingTrack}
                 onChange={(e) => handleSeek(Number(e.target.value))}
               />
             </div>
@@ -446,7 +441,7 @@ export function NowPlayingView({
               type="button"
               className={`icon-btn ${shuffle ? 'active' : ''}`}
               title="Losowo"
-              disabled={isPlayingOnPhone}
+              disabled={isRemoteMode}
               onClick={toggleShuffle}
             >
               <Shuffle size={19} />
@@ -466,10 +461,10 @@ export function NowPlayingView({
               type="button"
               className="now-playing-play-btn"
               title={isPlaying ? 'Pauza' : 'Odtwórz'}
-              disabled={!isPlayingOnPhone && isLoadingTrack}
+              disabled={!isRemoteMode && isLoadingTrack}
               onClick={handlePlayPause}
             >
-              {!isPlayingOnPhone && isLoadingTrack ? (
+              {!isRemoteMode && isLoadingTrack ? (
                 <Loader2 size={24} />
               ) : isPlaying ? (
                 <Pause size={24} fill="currentColor" />
@@ -492,7 +487,7 @@ export function NowPlayingView({
               type="button"
               className={`icon-btn ${repeatMode !== 'OFF' ? 'active' : ''}`}
               title={`Powtarzanie: ${repeatMode}`}
-              disabled={isPlayingOnPhone}
+              disabled={isRemoteMode}
               onClick={cycleRepeatMode}
             >
               {repeatMode === 'ONE' ? <Repeat1 size={19} /> : <Repeat size={19} />}
@@ -527,7 +522,7 @@ export function NowPlayingView({
               <span className="time-label">{volumePct}%</span>
             </div>
 
-            {!isPlayingOnPhone && (
+            {!isRemoteMode && (
               <button
                 type="button"
                 className={`autoplay-pill ${autoplayEnabled ? 'active' : ''}`}
@@ -604,7 +599,7 @@ export function NowPlayingView({
                         </div>
                       </button>
                       <span className="time-label">{formatDurationMs(track.durationMs)}</span>
-                      {!isPlayingOnPhone && (
+                      {!isRemoteMode && (
                         <button
                           type="button"
                           className="icon-btn"

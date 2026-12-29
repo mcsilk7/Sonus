@@ -28,11 +28,11 @@ import {
 import {
   consumePendingLocalResume,
   handoffBackToPhone,
-  mobileConnectClient,
   mobileConnectStore,
   playTrackSmart,
-  startAutoConnect,
-  stopAutoConnect,
+  sendRemoteCommand,
+  startSonusConnect,
+  stopSonusConnect,
   useMobileConnectStore,
 } from './connect/connectManager';
 import {
@@ -99,9 +99,11 @@ export function App(): React.JSX.Element {
   const syncTrackLiked = useMobilePlayerStore((s) => s.syncTrackLiked);
   const resetPlayer = useMobilePlayerStore((s) => s.reset);
 
-  const connectMode = useMobileConnectStore((s) => s.mode);
-  const receiverName = useMobileConnectStore((s) => s.receiverName);
-  const remoteState = useMobileConnectStore((s) => s.remoteState);
+  const activeDeviceId = useMobileConnectStore((s) => s.activeDeviceId);
+  const selfDeviceId = useMobileConnectStore((s) => s.selfDeviceId);
+  const activeCastDevice = useMobileConnectStore((s) => s.activeCastDevice);
+  const sonusDevices = useMobileConnectStore((s) => s.sonusDevices);
+  const remoteState = useMobileConnectStore((s) => s.remotePlaybackState);
   const connectNotice = useMobileConnectStore((s) => s.notice);
 
   const isOnline = useMobileOfflineStore((s) => s.isOnline);
@@ -116,8 +118,13 @@ export function App(): React.JSX.Element {
   const setManualOfflineMode = useMobileOfflineStore((s) => s.setManualOfflineMode);
 
   const isEffectiveOffline = !isOnline || manualOfflineMode;
-  const isRemote = connectMode === 'remote';
-  const currentTrack = isRemote ? (remoteState?.currentTrack ?? null) : localCurrentTrack;
+  const isRemote = Boolean(
+    activeCastDevice || (activeDeviceId && selfDeviceId && activeDeviceId !== selfDeviceId)
+  );
+  const activeRemoteDevice = activeCastDevice
+    ?? sonusDevices.find((d) => d.deviceId === activeDeviceId)
+    ?? null;
+  const currentTrack = isRemote ? (remoteState?.currentTrack ?? localCurrentTrack) : localCurrentTrack;
   const isPlaying = isRemote ? Boolean(remoteState?.isPlaying) : localIsPlaying;
 
   const [tab, setTab] = useState<MainTab>('start');
@@ -274,18 +281,17 @@ export function App(): React.JSX.Element {
 
   useEffect(() => {
     if (isAuthenticated && user && !isEffectiveOffline) {
-      startAutoConnect(user.id, user.username);
+      void startSonusConnect(user.id, user.username);
       return () => {
-        stopAutoConnect();
+        stopSonusConnect();
       };
     }
-    stopAutoConnect();
+    stopSonusConnect();
     return undefined;
   }, [isAuthenticated, isEffectiveOffline, user]);
 
   const handleLogout = useCallback(() => {
-    stopAutoConnect();
-    mobileConnectClient.disconnect();
+    stopSonusConnect();
     resetPlayer();
     void TrackPlayer.reset();
     void logout();
@@ -521,8 +527,6 @@ export function App(): React.JSX.Element {
         />
         <DevicesModal
           visible={devicesModalVisible}
-          username={user.username}
-          userId={user.id}
           onClose={() => setDevicesModalVisible(false)}
         />
         {addToPlaylistModal}
@@ -1482,15 +1486,13 @@ export function App(): React.JSX.Element {
         </View>
       ) : null}
 
-      {/* Remote Connect Banner ("Odtwarzanie na: [Nazwa komputera]" / "Odtwarzanie na TV: [Nazwa TV]") */}
+      {/* Remote Connect Banner ("Odtwarzanie na: [Urządzenie]") */}
       {isRemote ? (
         <View style={styles.remoteBar}>
           <View style={styles.remoteBarLeft}>
             <View style={styles.remoteDot} />
             <Text style={styles.remoteBarText} numberOfLines={1}>
-              {remoteState?.activeCastDevice
-                ? `Odtwarzanie na TV: ${remoteState.activeCastDevice.name}`
-                : `Odtwarzanie na: ${receiverName || 'Komputer'}`}
+              {`Odtwarzanie na: ${activeRemoteDevice?.deviceName || 'Urządzenie'}`}
             </Text>
           </View>
           <TouchableOpacity
@@ -1547,11 +1549,7 @@ export function App(): React.JSX.Element {
             style={styles.miniPlayBtn}
             onPress={() => {
               if (isRemote) {
-                if (isPlaying) {
-                  mobileConnectClient.pause();
-                } else {
-                  mobileConnectClient.resume();
-                }
+                sendRemoteCommand(isPlaying ? 'PAUSE' : 'RESUME');
               } else {
                 togglePlayPause();
               }
@@ -1567,7 +1565,7 @@ export function App(): React.JSX.Element {
             style={styles.miniCtrl}
             onPress={() => {
               if (isRemote) {
-                mobileConnectClient.next();
+                sendRemoteCommand('NEXT');
               } else {
                 void nextTrack(true);
               }
@@ -1580,8 +1578,6 @@ export function App(): React.JSX.Element {
 
       <DevicesModal
         visible={devicesModalVisible}
-        username={user.username}
-        userId={user.id}
         onClose={() => setDevicesModalVisible(false)}
       />
       {addToPlaylistModal}
