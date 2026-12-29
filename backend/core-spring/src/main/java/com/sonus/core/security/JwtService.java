@@ -21,10 +21,16 @@ public class JwtService {
     public static final String CLAIM_EMAIL = "email";
     public static final String CLAIM_USERNAME = "username";
     public static final String CLAIM_TRACK_ID = "track_id";
+    public static final String CLAIM_COMPAT = "compat";
     public static final String TOKEN_TYPE_ACCESS = "ACCESS";
     public static final String TOKEN_TYPE_REFRESH = "REFRESH";
     public static final String TOKEN_TYPE_STREAM = "STREAM";
+    public static final String TOKEN_TYPE_CAST = "CAST";
     public static final long STREAM_TOKEN_EXPIRATION_MS = 600_000L;
+    public static final long CAST_TOKEN_EXPIRATION_MS = 1_800_000L;
+
+    public record CastTokenPayload(UUID userId, UUID trackId, String compat) {
+    }
 
     private final SecretKey signingKey;
     private final long accessExpirationMs;
@@ -66,6 +72,39 @@ public class JwtService {
             throw new JwtException("Stream token does not match requested track");
         }
         return claims;
+    }
+
+    public String generateCastToken(UUID userId, UUID trackId, String compat) {
+        Instant now = Instant.now();
+        Instant expiry = now.plusMillis(CAST_TOKEN_EXPIRATION_MS);
+        String normalizedCompat = (compat == null || compat.isBlank()) ? "mp3" : compat.trim().toLowerCase();
+        return Jwts.builder()
+                .id(UUID.randomUUID().toString())
+                .subject(userId.toString())
+                .claim(CLAIM_TOKEN_TYPE, TOKEN_TYPE_CAST)
+                .claim(CLAIM_TRACK_ID, trackId.toString())
+                .claim(CLAIM_COMPAT, normalizedCompat)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(expiry))
+                .signWith(signingKey, Jwts.SIG.HS256)
+                .compact();
+    }
+
+    public CastTokenPayload parseAndValidateCastToken(String token) {
+        Claims claims = parseAndValidate(token, TOKEN_TYPE_CAST);
+        UUID userId = extractUserId(claims);
+        String rawTrackId = claims.get(CLAIM_TRACK_ID, String.class);
+        if (rawTrackId == null || rawTrackId.isBlank()) {
+            throw new JwtException("Missing track_id claim in cast token");
+        }
+        UUID trackId;
+        try {
+            trackId = UUID.fromString(rawTrackId);
+        } catch (IllegalArgumentException ex) {
+            throw new JwtException("Invalid track_id UUID in cast token", ex);
+        }
+        String compat = claims.get(CLAIM_COMPAT, String.class);
+        return new CastTokenPayload(userId, trackId, compat != null ? compat : "mp3");
     }
 
     public long getAccessExpirationMs() {

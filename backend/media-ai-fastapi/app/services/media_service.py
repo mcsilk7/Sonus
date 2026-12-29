@@ -52,6 +52,7 @@ class MediaService:
         self._adapters = adapters
         self._http_client = http_client
         self._background_tasks: set[asyncio.Task[None]] = set()
+        self._cast_mp3_locks: dict[UUID, asyncio.Lock] = {}
 
     async def search(
         self,
@@ -252,6 +253,120 @@ class MediaService:
                     file_obj.write(chunk)
                     total += len(chunk)
         return total
+
+    async def ensure_cast_mp3_file(self, track: TrackRecord) -> Path:
+        """
+        Ensures a TV/Cast-compatible CBR 192kbps MP3 file exists on local fast cache
+        for exact Content-Length and HTTP Range (206) seeking on Chromecast & DLNA TVs.
+        - If the track is already cached/LOCAL in S3 as audio/mpeg (.mp3), copies directly without transcoding.
+        - Otherwise transcodes cleanly via ffmpeg (libmp3lame, 192k, 44.1kHz stereo).
+        """
+        cast_dir = self._settings.cache_path / "cast-mp3"
+        cast_dir.mkdir(parents=True, exist_ok=True)
+        target_path = cast_dir / f"{track.id}.mp3"
+
+        if target_path.is_file() and target_path.stat().st_size > 0:
+            try:
+                target_path.touch()
+            except OSError:
+                pass
+            return target_path
+
+        lock = self._cast_mp3_locks.setdefault(track.id, asyncio.Lock())
+        async with lock:
+            if target_path.is_file() and target_path.stat().st_size > 0:
+                return target_path
+
+            tmp_src = cast_dir / f"{track.id}.src.part"
+            tmp_out = cast_dir / f"{track.id}.mp3.part"
+            try:
+                is_stored = bool(
+                    track.storage_key
+                    and (track.source_provider == SourceProvider.LOCAL or track.is_cached)
+                )
+                is_already_mp3 = bool(
+                    (track.mime_type and "mpeg" in track.mime_type.lower())
+                    or (track.storage_key and track.storage_key.lower().endswith(".mp3"))
+                )
+
+                if is_stored and track.storage_key:
+                    await self._storage.download_file(track.storage_key, tmp_src)
+                    if is_already_mp3 and tmp_src.is_file() and tmp_src.stat().st_size > 0:
+                        tmp_src.replace(target_path)
+                        self._prune_cast_mp3_dir(cast_dir, keep_max=15)
+                        return target_path
+                    await self._transcode_to_mp3(tmp_src, tmp_out)
+                else:
+                    resolved = await self.resolve_stream(track)
+                    if not track.is_cached:
+                        self.schedule_background_cache(track, resolved)
+                    total = await self._download_to_file(
+                        resolved.streamUrl, dict(resolved.httpHeaders), tmp_src
+                    )
+                    if total <= 0:
+                        raise MediaResolutionError("Upstream audio stream returned 0 bytes for Cast")
+                    if "mpeg" in (resolved.mimeType or "").lower():
+                        tmp_src.replace(target_path)
+                        self._prune_cast_mp3_dir(cast_dir, keep_max=15)
+                        return target_path
+                    await self._transcode_to_mp3(tmp_src, tmp_out)
+
+                if not tmp_out.is_file() or tmp_out.stat().st_size <= 0:
+                    raise MediaResolutionError("ffmpeg produced an empty MP3 file for Cast")
+
+                tmp_out.replace(target_path)
+                self._prune_cast_mp3_dir(cast_dir, keep_max=15)
+                return target_path
+            finally:
+                self._safe_unlink(tmp_src)
+                self._safe_unlink(tmp_out)
+
+    async def _transcode_to_mp3(self, src_path: Path, dst_path: Path) -> None:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg",
+            "-y",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            str(src_path),
+            "-vn",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            "-ar",
+            "44100",
+            "-ac",
+            "2",
+            "-f",
+            "mp3",
+            str(dst_path),
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr_bytes = await proc.communicate()
+        if proc.returncode != 0:
+            err_text = stderr_bytes.decode("utf-8", errors="replace").strip()
+            logger.error("ffmpeg MP3 transcode failed (rc=%s): %s", proc.returncode, err_text)
+            raise MediaResolutionError(f"Failed to transcode audio for Cast: {err_text}")
+
+    @staticmethod
+    def _prune_cast_mp3_dir(cast_dir: Path, keep_max: int = 15) -> None:
+        try:
+            mp3_files = sorted(
+                (p for p in cast_dir.glob("*.mp3") if p.is_file()),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for stale in mp3_files[keep_max:]:
+                try:
+                    stale.unlink()
+                except OSError:
+                    pass
+        except OSError:
+            pass
 
     @staticmethod
     def _safe_unlink(path: Path) -> None:

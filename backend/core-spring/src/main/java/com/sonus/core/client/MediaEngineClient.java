@@ -111,10 +111,15 @@ public class MediaEngineClient {
     }
 
     public HttpResponse<InputStream> openStream(UUID trackId, String rangeHeader) {
-        URI uri = URI.create(mediaServiceBaseUrl + "/internal/v1/media/" + trackId + "/stream");
+        return openStream(trackId, rangeHeader, null);
+    }
+
+    public HttpResponse<InputStream> openStream(UUID trackId, String rangeHeader, String compat) {
+        String query = (compat != null && !compat.isBlank()) ? "?compat=" + compat.trim().toLowerCase() : "";
+        URI uri = URI.create(mediaServiceBaseUrl + "/internal/v1/media/" + trackId + "/stream" + query);
         HttpRequest.Builder reqBuilder = HttpRequest.newBuilder(uri)
                 .GET()
-                .timeout(Duration.ofSeconds(60))
+                .timeout(Duration.ofSeconds(90))
                 .header(MediaClientConfig.INTERNAL_API_KEY_HEADER, internalApiKey);
 
         if (rangeHeader != null && !rangeHeader.isBlank()) {

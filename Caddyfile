@@ -30,7 +30,7 @@
 
 	# Unbuffered audio streaming & downloads (MUST NOT buffer or compress binary audio streams!)
 	@audio_stream {
-		path /api/v1/tracks/*/stream /api/v1/tracks/*/download
+		path /api/v1/tracks/*/stream /api/v1/tracks/*/download /api/v1/cast/stream/*
 	}
 	handle @audio_stream {
 		request_body {

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from pathlib import Path
 from typing import AsyncIterator
 from uuid import UUID
 
@@ -89,6 +91,7 @@ async def trigger_background_cache(
 @router.get("/media/{track_id}/stream")
 async def stream_track(
     track_id: UUID,
+    compat: str | None = Query(default=None, description="Optional TV/Cast compatibility format (e.g. mp3)"),
     range_header: str | None = Header(default=None, alias="Range"),
     media_service: MediaService = Depends(get_media_service),
     http_client: httpx.AsyncClient = Depends(get_http_client),
@@ -97,6 +100,13 @@ async def stream_track(
         track = await media_service.get_track(track_id)
     except TrackNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    if compat and compat.strip().lower() == "mp3":
+        try:
+            mp3_path = await media_service.ensure_cast_mp3_file(track)
+        except MediaResolutionError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        return _serve_local_file_with_range(mp3_path, range_header, media_type="audio/mpeg")
 
     if track.source_provider == SourceProvider.LOCAL:
         raise HTTPException(
@@ -172,3 +182,63 @@ async def _open_upstream(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Failed to connect to upstream media stream",
         ) from exc
+
+
+_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$", re.IGNORECASE)
+
+
+def _serve_local_file_with_range(
+    file_path: Path,
+    range_header: str | None,
+    media_type: str = "audio/mpeg",
+) -> StreamingResponse:
+    file_size = file_path.stat().st_size
+    start = 0
+    end = file_size - 1
+    status_code = status.HTTP_200_OK
+    headers: dict[str, str] = {
+        "Accept-Ranges": "bytes",
+    }
+
+    if range_header:
+        match = _RANGE_RE.match(range_header.strip())
+        if match:
+            raw_start, raw_end = match.group(1), match.group(2)
+            if raw_start == "" and raw_end != "":
+                suffix_len = int(raw_end)
+                start = max(0, file_size - suffix_len)
+                end = file_size - 1
+            else:
+                start = int(raw_start) if raw_start else 0
+                end = int(raw_end) if raw_end else file_size - 1
+
+            if start >= file_size or start < 0 or end < start:
+                raise HTTPException(
+                    status_code=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE,
+                    detail="Requested Range Not Satisfiable",
+                    headers={"Content-Range": f"bytes */{file_size}"},
+                )
+            end = min(end, file_size - 1)
+            status_code = status.HTTP_206_PARTIAL_CONTENT
+            headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+
+    content_length = (end - start) + 1
+    headers["Content-Length"] = str(content_length)
+
+    async def file_iterator() -> AsyncIterator[bytes]:
+        remaining = content_length
+        with file_path.open("rb") as f:
+            f.seek(start)
+            while remaining > 0:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                yield chunk
+
+    return StreamingResponse(
+        file_iterator(),
+        status_code=status_code,
+        media_type=media_type,
+        headers=headers,
+    )
