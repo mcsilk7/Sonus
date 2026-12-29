@@ -1,5 +1,4 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import os from 'node:os';
 
 type Unsubscribe = () => void;
 
@@ -15,7 +14,6 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): Unsubscr
 
 contextBridge.exposeInMainWorld('sonusDesktop', {
   platform: process.platform,
-  hostname: os.hostname(),
   cast: {
     getStatus: () => ipcRenderer.invoke('sonus-cast:get-status'),
     refreshDevices: () => ipcRenderer.invoke('sonus-cast:refresh-devices'),

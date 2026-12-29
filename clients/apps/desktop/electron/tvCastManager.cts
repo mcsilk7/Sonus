@@ -36,6 +36,7 @@ export interface CastAudioMedia {
   mimeType?: string | null;
   durationMs?: number;
   positionMs?: number;
+  authToken?: string | null;
 }
 
 export interface CastPlaybackState {
@@ -52,6 +53,8 @@ interface RelayEntry {
   audioUrl: string;
   coverUrl: string | null;
   mimeType: string;
+  authToken: string | null;
+  knownContentLength: number | null;
 }
 
 const DEFAULT_DLNA_RELAY_PORT = 47892;
@@ -61,6 +64,7 @@ const DEVICE_STALE_MS = 120_000;
 const SSDP_SEARCH_TARGETS = [
   'urn:schemas-upnp-org:device:MediaRenderer:1',
   'urn:schemas-upnp-org:service:AVTransport:1',
+  'ssdp:all',
 ];
 
 const VIRTUAL_IFACE_PATTERN =
@@ -247,14 +251,11 @@ export class TvCastManager {
 
   startDiscovery(): void {
     this.stopDiscovery();
-    const lanIps = getPhysicalLanIpv4s();
 
     // 1. Discover Chromecast / Android TV / Google TV via mDNS (`_googlecast._tcp`)
+    // Bind on default 0.0.0.0 multicast socket (binding to a unicast IP on Linux drops 224.0.0.251 packets!)
     try {
-      const bonjourOpts = (
-        lanIps.length > 0 ? { interface: lanIps[0] } : {}
-      ) as ConstructorParameters<typeof Bonjour>[0];
-      this.bonjour = new Bonjour(bonjourOpts);
+      this.bonjour = new Bonjour();
       this.castBrowser = this.bonjour.find({ type: 'googlecast', protocol: 'tcp' }, (svc) => {
         const host = pickIpv4(svc.addresses, svc.referer?.address ?? svc.host);
         if (!host) {
@@ -277,39 +278,23 @@ export class TvCastManager {
           lastSeenAt: Date.now(),
         });
       });
+      setTimeout(() => {
+        try {
+          this.castBrowser?.update();
+        } catch {
+          // Ignore
+        }
+      }, 1500);
     } catch {
-      // Fallback without explicit interface binding
-      try {
-        this.bonjour = new Bonjour();
-        this.castBrowser = this.bonjour.find({ type: 'googlecast', protocol: 'tcp' }, (svc) => {
-          const host = pickIpv4(svc.addresses, svc.referer?.address ?? svc.host);
-          if (!host) {
-            return;
-          }
-          const port = svc.port || 8009;
-          const txt = (svc.txt ?? {}) as Record<string, string>;
-          const friendlyName = txt.fn?.trim() || svc.name?.trim() || `Smart TV (${host})`;
-          const model = txt.md?.trim() || 'Google Cast';
-          const id = `chromecast:${txt.id || `${host}:${port}`}`;
-          this.upsertDevice({
-            id,
-            name: friendlyName,
-            host,
-            port,
-            kind: 'chromecast',
-            model,
-            source: 'mdns',
-            lastSeenAt: Date.now(),
-          });
-        });
-      } catch {
-        this.bonjour = null;
-        this.castBrowser = null;
-      }
+      this.bonjour = null;
+      this.castBrowser = null;
     }
 
     // 2. Discover DLNA / UPnP Smart TVs via SSDP multicast across all physical LAN interfaces
     void this.scanSsdpAllInterfaces();
+    setTimeout(() => {
+      void this.scanSsdpAllInterfaces();
+    }, 2500);
     this.ssdpTimer = setInterval(() => {
       this.pruneStaleDevices();
       void this.scanSsdpAllInterfaces();
@@ -376,12 +361,13 @@ export class TvCastManager {
     const prevVolume = this.playbackState?.volume ?? 0.85;
 
     if (target.kind === 'chromecast') {
-      // Chromecast DefaultMediaReceiver supports HTTPS Cast URLs directly!
-      await this.castToChromecast(target, media, currentNonce);
+      // Chromecast supports HTTPS Cast URLs directly, but still needs LAN relay if backend is on localhost/127.0.0.1 or requires auth
+      const { preparedMedia } = await this.prepareCastMediaUrls(target, media, false);
+      await this.castToChromecast(target, preparedMedia, currentNonce);
     } else {
-      // DLNA TVs often reject HTTPS (TLS 1.3 / Let's Encrypt) -> use lightweight zero-disk HTTP relay
-      const dlnaMedia = await this.prepareDlnaMediaUrls(target, media);
-      await this.castToDlna(target, dlnaMedia);
+      // DLNA TVs often reject HTTPS (TLS 1.3 / Let's Encrypt), cannot reach localhost, and expect exact Content-Length
+      const { preparedMedia, contentLength } = await this.prepareCastMediaUrls(target, media, true);
+      await this.castToDlna(target, preparedMedia, contentLength);
     }
 
     this.activeDevice = target;
@@ -738,22 +724,100 @@ export class TvCastManager {
   // DLNA / UPnP (AVTransport + RenderingControl + Lightweight HTTPS->HTTP Relay)
   // ---------------------------------------------------------------------------
 
-  private async prepareDlnaMediaUrls(
+  private isLoopbackUrl(rawUrl: string): boolean {
+    try {
+      const parsed = new URL(rawUrl);
+      const h = parsed.hostname.toLowerCase();
+      return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0.0.0.0';
+    } catch {
+      return false;
+    }
+  }
+
+  private async probeUpstreamAudio(
+    url: string,
+    authToken: string | null
+  ): Promise<{ contentLength: number | null; contentType: string | null }> {
+    const headers: Record<string, string> = {};
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    // 1. Pre-warm & inspect via HEAD (also ensures backend MP3 transcoding finishes before TV connects)
+    try {
+      const headRes = await fetch(url, {
+        method: 'HEAD',
+        headers,
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (headRes.ok) {
+        const lenRaw = headRes.headers.get('content-length');
+        const parsedLen = lenRaw && /^\d+$/.test(lenRaw) ? Number(lenRaw) : null;
+        return {
+          contentLength: parsedLen && parsedLen > 0 ? parsedLen : null,
+          contentType: headRes.headers.get('content-type'),
+        };
+      }
+    } catch {
+      // Fall through to 1-byte Range probe
+    }
+
+    // 2. Fallback: GET Range: bytes=0-0 (works even on servers that disallow HEAD)
+    try {
+      const rangeRes = await fetch(url, {
+        method: 'GET',
+        headers: { ...headers, Range: 'bytes=0-0' },
+        signal: AbortSignal.timeout(45_000),
+      });
+      await rangeRes.body?.cancel().catch(() => {});
+      if (rangeRes.ok) {
+        const cr = rangeRes.headers.get('content-range') || '';
+        const crMatch = /\/(\d+)$/.exec(cr);
+        const lenRaw = crMatch?.[1] ?? rangeRes.headers.get('content-length');
+        const parsedLen = lenRaw && /^\d+$/.test(lenRaw) ? Number(lenRaw) : null;
+        return {
+          contentLength: parsedLen && parsedLen > 0 ? parsedLen : null,
+          contentType: rangeRes.headers.get('content-type'),
+        };
+      }
+      throw new Error(`Strumień audio zwrócił HTTP ${rangeRes.status}`);
+    } catch (err) {
+      throw new Error(
+        err instanceof Error
+          ? `Nie udało się przygotować strumienia audio dla TV: ${err.message}`
+          : 'Nie udało się przygotować strumienia audio dla TV'
+      );
+    }
+  }
+
+  private async prepareCastMediaUrls(
     target: TvCastDevice,
-    media: CastAudioMedia
-  ): Promise<CastAudioMedia> {
-    const needsAudioRelay = media.url.toLowerCase().startsWith('https://');
-    const needsCoverRelay = Boolean(media.coverUrl?.toLowerCase().startsWith('https://'));
+    media: CastAudioMedia,
+    forDlna: boolean
+  ): Promise<{ preparedMedia: CastAudioMedia; contentLength: number | null }> {
+    const authToken = media.authToken ?? null;
+    const probed = forDlna
+      ? await this.probeUpstreamAudio(media.url, authToken)
+      : { contentLength: null, contentType: media.mimeType ?? null };
+
+    const needsAudioRelay =
+      Boolean(authToken) ||
+      this.isLoopbackUrl(media.url) ||
+      (forDlna && media.url.toLowerCase().startsWith('https://'));
+    const needsCoverRelay = Boolean(
+      media.coverUrl &&
+        (this.isLoopbackUrl(media.coverUrl) ||
+          (forDlna && media.coverUrl.toLowerCase().startsWith('https://')))
+    );
 
     if (!needsAudioRelay && !needsCoverRelay) {
       this.activeRelay = null;
-      return media;
+      return { preparedMedia: media, contentLength: probed.contentLength };
     }
 
     const lanIp = pickBestLanIpForTarget(target.host);
     if (!lanIp) {
-      // Fallback: try direct URL if no LAN IPv4 could be determined
-      return media;
+      return { preparedMedia: media, contentLength: probed.contentLength };
     }
 
     await this.ensureRelayServer();
@@ -762,16 +826,21 @@ export class TvCastManager {
       token,
       audioUrl: media.url,
       coverUrl: media.coverUrl ?? null,
-      mimeType: media.mimeType || 'audio/mpeg',
+      mimeType: probed.contentType || media.mimeType || 'audio/mpeg',
+      authToken,
+      knownContentLength: probed.contentLength,
     };
 
     const base = `http://${lanIp}:${this.relayPort}`;
     return {
-      ...media,
-      url: needsAudioRelay ? `${base}/cast/${token}.mp3` : media.url,
-      coverUrl:
-        needsCoverRelay && media.coverUrl ? `${base}/cover/${token}.jpg` : media.coverUrl,
-      mimeType: 'audio/mpeg',
+      preparedMedia: {
+        ...media,
+        url: needsAudioRelay ? `${base}/cast/${token}.mp3` : media.url,
+        coverUrl:
+          needsCoverRelay && media.coverUrl ? `${base}/cover/${token}.jpg` : media.coverUrl,
+        mimeType: 'audio/mpeg',
+      },
+      contentLength: probed.contentLength,
     };
   }
 
@@ -829,8 +898,26 @@ export class TvCastManager {
     req.on('close', () => controller.abort());
 
     const forwardHeaders: Record<string, string> = {};
+    if (!isCover && relay.authToken) {
+      forwardHeaders.Authorization = `Bearer ${relay.authToken}`;
+    }
     if (!isCover && typeof req.headers.range === 'string') {
       forwardHeaders.Range = req.headers.range;
+    }
+
+    // Fast path for DLNA HEAD probes when exact Content-Length is already known
+    if (!isCover && req.method === 'HEAD' && relay.knownContentLength) {
+      res.writeHead(200, {
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type': 'audio/mpeg',
+        'Content-Length': String(relay.knownContentLength),
+        'Accept-Ranges': 'bytes',
+        'transferMode.dlna.org': 'Streaming',
+        'contentFeatures.dlna.org':
+          'DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000',
+      });
+      res.end();
+      return;
     }
 
     try {
@@ -842,12 +929,16 @@ export class TvCastManager {
 
       const outHeaders: Record<string, string> = {
         'Access-Control-Allow-Origin': '*',
-        'Content-Type':
-          upstream.headers.get('content-type') ||
-          (isCover ? 'image/jpeg' : relay.mimeType || 'audio/mpeg'),
+        'Content-Type': isCover
+          ? upstream.headers.get('content-type') || 'image/jpeg'
+          : 'audio/mpeg',
       };
 
-      const contentLength = upstream.headers.get('content-length');
+      const contentLength =
+        upstream.headers.get('content-length') ||
+        (!isCover && !req.headers.range && relay.knownContentLength
+          ? String(relay.knownContentLength)
+          : null);
       if (contentLength) {
         outHeaders['Content-Length'] = contentLength;
       }
@@ -889,7 +980,11 @@ export class TvCastManager {
     }
   }
 
-  private async castToDlna(device: TvCastDevice, media: CastAudioMedia): Promise<void> {
+  private async castToDlna(
+    device: TvCastDevice,
+    media: CastAudioMedia,
+    contentLength: number | null
+  ): Promise<void> {
     if (!device.controlUrl) {
       throw new Error(`Telewizor „${device.name}” nie udostępnia usługi DLNA AVTransport.`);
     }
@@ -910,6 +1005,7 @@ export class TvCastManager {
       media.durationMs && media.durationMs > 0
         ? ` duration="${formatDlnaTime(media.durationMs)}"`
         : '';
+    const sizeAttr = contentLength && contentLength > 0 ? ` size="${contentLength}"` : '';
     const coverTag = media.coverUrl
       ? `<upnp:albumArtURI>${escapeXml(media.coverUrl)}</upnp:albumArtURI>`
       : '';
@@ -925,19 +1021,19 @@ export class TvCastManager {
       (media.album ? `<upnp:album>${escapeXml(media.album)}</upnp:album>` : '') +
       coverTag +
       `<upnp:class>object.item.audioItem.musicTrack</upnp:class>` +
-      `<res protocolInfo="http-get:*:audio/mpeg:DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"${durationAttr} bitrate="24000" sampleFrequency="44100" nrAudioChannels="2">${escapeXml(media.url)}</res>` +
+      `<res protocolInfo="http-get:*:audio/mpeg:DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"${sizeAttr}${durationAttr} bitrate="24000" sampleFrequency="44100" nrAudioChannels="2">${escapeXml(media.url)}</res>` +
       `</item></DIDL-Lite>`;
 
-    const simpleDidl =
+    // Fallback without albumArtURI (Samsung Tizen rejects WebP/unresolvable albumArtURI with HTTP 500)
+    const cleanAudioDidl =
       `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" ` +
       `xmlns:dc="http://purl.org/dc/elements/1.1/" ` +
       `xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">` +
       `<item id="0" parentID="-1" restricted="1">` +
       `<dc:title>${escapeXml(media.title)}</dc:title>` +
       `<upnp:artist>${escapeXml(media.artist)}</upnp:artist>` +
-      coverTag +
       `<upnp:class>object.item.audioItem.musicTrack</upnp:class>` +
-      `<res protocolInfo="http-get:*:audio/mpeg:*"${durationAttr}>${escapeXml(media.url)}</res>` +
+      `<res protocolInfo="http-get:*:audio/mpeg:*"${sizeAttr}${durationAttr}>${escapeXml(media.url)}</res>` +
       `</item></DIDL-Lite>`;
 
     const setUri = (metadata: string) =>
@@ -950,14 +1046,18 @@ export class TvCastManager {
           `<CurrentURIMetaData>${escapeXml(metadata)}</CurrentURIMetaData>`
       );
 
-    try {
-      await setUri(fullDidl);
-    } catch {
+    let lastErr: unknown = null;
+    for (const candidate of [fullDidl, cleanAudioDidl, '']) {
       try {
-        await setUri(simpleDidl);
-      } catch {
-        await setUri('');
+        await setUri(candidate);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
       }
+    }
+    if (lastErr) {
+      throw lastErr;
     }
 
     await this.sendDlnaSoap(
@@ -1009,7 +1109,16 @@ export class TvCastManager {
     });
 
     if (!response.ok) {
-      throw new Error(`Telewizor DLNA zwrócił błąd HTTP ${response.status} dla akcji ${action}`);
+      const faultXml = await response.text().catch(() => '');
+      const errorCode = extractXmlTag(faultXml, 'errorCode');
+      const errorDesc = extractXmlTag(faultXml, 'errorDescription');
+      const detail =
+        errorCode || errorDesc
+          ? ` (UPnP ${errorCode ?? '?'}: ${errorDesc ?? 'błąd'})`
+          : '';
+      throw new Error(
+        `Telewizor DLNA zwrócił błąd HTTP ${response.status} dla akcji ${action}${detail}`
+      );
     }
     return response.text();
   }
@@ -1196,12 +1305,14 @@ export class TvCastManager {
         void this.inspectDlnaLocation(location);
       });
 
-      socket.bind(0, lanHost, () => {
+      // Bind to 0.0.0.0 so Linux receives unicast & multicast SSDP replies reliably,
+      // while routing outbound M-SEARCH packets via the physical LAN interface.
+      socket.bind(0, '0.0.0.0', () => {
         try {
+          socket.setMulticastTTL(4);
           if (lanHost) {
             socket.setMulticastInterface(lanHost);
           }
-          socket.setMulticastTTL(4);
         } catch {
           // Continue even if OS rejects multicast tuning
         }

@@ -98,10 +98,30 @@ export function createConnectStore(): StoreApi<ConnectState> {
           isCurrentDevice: d.deviceId === state.selfDeviceId,
         }));
 
-        // If local Cast (TV) is active on this device, keep the Cast device as active
+        // If local Cast (TV) is active on this device, keep the Cast device as active.
+        // Only adopt a remote activeDeviceId if that remote device is online AND actively playing
+        // (or was already selected by the user), so local playback is never hijacked by an idle peer.
+        const remoteActiveId = snapshot.activeDeviceId;
+        const remoteActiveOnline = Boolean(
+          remoteActiveId &&
+            remoteActiveId !== state.selfDeviceId &&
+            mapped.some((d) => d.deviceId === remoteActiveId && d.isOnline)
+        );
+        const remoteIsActivelyPlaying = Boolean(
+          remoteActiveOnline &&
+            snapshot.playbackState &&
+            snapshot.playbackState.deviceId === remoteActiveId &&
+            snapshot.playbackState.isPlaying
+        );
+        const alreadyControllingRemote = Boolean(
+          remoteActiveOnline && state.activeDeviceId === remoteActiveId
+        );
+
         const nextActiveId = state.activeCastDevice
           ? state.activeCastDevice.deviceId
-          : snapshot.activeDeviceId ?? state.selfDeviceId;
+          : remoteIsActivelyPlaying || alreadyControllingRemote
+            ? remoteActiveId
+            : state.selfDeviceId;
 
         return {
           sonusDevices: mapped,
@@ -154,12 +174,19 @@ export function createConnectStore(): StoreApi<ConnectState> {
     setActiveDeviceId: (activeDeviceId) => set({ activeDeviceId }),
 
     setActiveCastDevice: (activeCastDevice) =>
-      set((state) => ({
-        activeCastDevice,
-        activeDeviceId: activeCastDevice
-          ? activeCastDevice.deviceId
-          : state.selfDeviceId,
-      })),
+      set((state) => {
+        if (activeCastDevice) {
+          return {
+            activeCastDevice,
+            activeDeviceId: activeCastDevice.deviceId,
+          };
+        }
+        // Only reset activeDeviceId back to self when we are actually exiting a Cast session
+        return {
+          activeCastDevice: null,
+          activeDeviceId: state.activeCastDevice ? state.selfDeviceId : state.activeDeviceId,
+        };
+      }),
 
     setPendingPairRequest: (pendingPairRequest) => set({ pendingPairRequest }),
     setScanning: (isScanning) => set({ isScanning }),

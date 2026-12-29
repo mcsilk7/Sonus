@@ -138,8 +138,9 @@ export function useSonusConnect(
   notifyRef.current = onNotify;
 
   const [selfDeviceId] = useState(() => getOrCreateDesktopDeviceId());
-  const [selfDeviceName] = useState(() => getDesktopDeviceName());
+  const selfDeviceNameRef = useRef(getDesktopDeviceName());
 
+  const storeSelfDeviceId = useDesktopConnectStore((s) => s.selfDeviceId);
   const connectionStatus = useDesktopConnectStore((s) => s.connectionStatus);
   const sonusDevices = useDesktopConnectStore((s) => s.sonusDevices);
   const localCastDevices = useDesktopConnectStore((s) => s.localCastDevices);
@@ -294,7 +295,9 @@ export function useSonusConnect(
 
   // Start / stop STOMP Connect client based on auth & online state
   useEffect(() => {
-    desktopConnectStore.getState().setSelfIdentity(selfDeviceId, selfDeviceName, 'SONUS_DESKTOP');
+    desktopConnectStore
+      .getState()
+      .setSelfIdentity(selfDeviceId, selfDeviceNameRef.current, 'SONUS_DESKTOP');
 
     if (!isAuthenticated || !userId || !isOnline || manualOfflineMode) {
       clientRef.current?.stop();
@@ -323,7 +326,7 @@ export function useSonusConnect(
     clientRef.current = client;
     client.start({
       deviceId: selfDeviceId,
-      deviceName: selfDeviceName,
+      deviceName: selfDeviceNameRef.current,
       type: 'SONUS_DESKTOP',
       platform: window.sonusDesktop?.platform || 'web',
       capabilities: ['audio', 'cast'],
@@ -344,7 +347,7 @@ export function useSonusConnect(
         clientRef.current = null;
       }
     };
-  }, [handleIncomingCommand, isAuthenticated, isOnline, manualOfflineMode, selfDeviceId, selfDeviceName, userId]);
+  }, [handleIncomingCommand, isAuthenticated, isOnline, manualOfflineMode, selfDeviceId, userId]);
 
   const castTrackToTv = useCallback(
     async (
@@ -370,17 +373,44 @@ export function useSonusConnect(
       }
       lastCastDispatchRef.current = { deviceId: device.deviceId, trackId: track.id, at: now };
       try {
-        const castInfo = await apiClient.createCastUrl(track.id, 'mp3');
+        let castUrl: string;
+        let title = track.title;
+        let artist = track.artist;
+        let coverUrl: string | null = track.coverUrl ?? null;
+        let mimeType: string | null = 'audio/mpeg';
+        let durationMs = track.durationMs ?? 0;
+        let authToken: string | null = null;
+
+        try {
+          const castInfo = await apiClient.createCastUrl(track.id, 'mp3');
+          castUrl = castInfo.castUrl;
+          title = castInfo.title;
+          artist = castInfo.artist;
+          coverUrl = castInfo.coverUrl;
+          mimeType = castInfo.mimeType;
+          durationMs = castInfo.durationMs || durationMs;
+        } catch {
+          // Fallback if backend server hasn't been updated with /cast-url yet
+          const playback = await apiClient.resolvePlayback(track.id);
+          castUrl = apiClient.resolveAudioSourceUrl(playback);
+          mimeType = playback.mimeType || 'audio/mpeg';
+          if (playback.mode !== 'PRESIGNED_URL') {
+            const tokens = await apiClient.getStoredTokens();
+            authToken = tokens?.accessToken ?? null;
+          }
+        }
+
         playerStore.getState().setIsPlaying(false);
         await castBridge.play(device.deviceId, {
-          url: castInfo.castUrl,
-          title: castInfo.title,
-          artist: castInfo.artist,
+          url: castUrl,
+          title,
+          artist,
           album: track.album ?? null,
-          coverUrl: castInfo.coverUrl,
-          mimeType: castInfo.mimeType,
-          durationMs: castInfo.durationMs,
+          coverUrl,
+          mimeType,
+          durationMs,
           positionMs,
+          authToken,
         });
         desktopConnectStore.getState().setActiveCastDevice(device);
         const s = playerStore.getState();
@@ -390,7 +420,7 @@ export function useSonusConnect(
           isPlaying: true,
           currentTrack: track,
           positionMs,
-          durationMs: castInfo.durationMs || track.durationMs || 0,
+          durationMs: durationMs || track.durationMs || 0,
           volume: s.isMuted ? 0 : s.volume,
           queue: s.queue,
           currentIndex: s.currentIndex,
@@ -417,6 +447,9 @@ export function useSonusConnect(
     const applyPayload = (payload: DesktopCastStatusPayload | null) => {
       if (!payload) {
         return;
+      }
+      if (payload.hostname && payload.hostname.trim().length > 0) {
+        selfDeviceNameRef.current = `${payload.hostname.trim()} · Komputer`;
       }
       const mapped = payload.devices.map(mapRawCastDevice);
       desktopConnectStore.getState().setLocalCastDevices(mapped);
@@ -684,13 +717,13 @@ export function useSonusConnect(
   const devices = useMemo(
     () => desktopConnectStore.getState().getUnifiedDevices(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sonusDevices, localCastDevices, activeDeviceId, activeCastDevice, selfDeviceId]
+    [sonusDevices, localCastDevices, activeDeviceId, activeCastDevice, selfDeviceId, storeSelfDeviceId]
   );
 
   const activeDevice = useMemo(
     () => desktopConnectStore.getState().getActiveDevice(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sonusDevices, localCastDevices, activeDeviceId, activeCastDevice, selfDeviceId]
+    [sonusDevices, localCastDevices, activeDeviceId, activeCastDevice, selfDeviceId, storeSelfDeviceId]
   );
 
   const isRemoteMode = Boolean(

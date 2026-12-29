@@ -8,6 +8,7 @@ import {
 } from '@sonus/shared';
 import {
   Heart,
+  Laptop,
   ListMusic,
   Loader2,
   Maximize2,
@@ -17,6 +18,7 @@ import {
   Music,
   Pause,
   Play,
+  RefreshCw,
   Repeat,
   Repeat1,
   Shuffle,
@@ -55,20 +57,27 @@ interface PlayerBarProps {
   onReclaimToThisDevice: () => Promise<void>;
 }
 
-function DeviceOutlineIcon({ type }: { type: ConnectDevice['type'] }) {
+function DesktopDeviceIcon({ type }: { type: ConnectDevice['type'] }) {
   if (type === 'SONUS_MOBILE') {
-    return (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="7" y="3" width="10" height="18" rx="2.2" />
-      </svg>
-    );
+    return <Smartphone size={17} />;
   }
-  return (
-    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="4.5" width="18" height="12" rx="2" />
-      <line x1="9" y1="20" x2="15" y2="20" />
-    </svg>
-  );
+  if (type === 'CHROMECAST' || type === 'DLNA') {
+    return <Tv size={17} />;
+  }
+  return <Laptop size={17} />;
+}
+
+function getDeviceSubtitle(device: ConnectDevice): string {
+  if (device.isActive) {
+    return 'Odtwarza teraz';
+  }
+  if (device.type === 'CHROMECAST') {
+    return device.model ? `${device.model} · Google Cast` : 'Google Cast · Wi-Fi';
+  }
+  if (device.type === 'DLNA') {
+    return 'Smart TV (DLNA) · Wi-Fi';
+  }
+  return 'Dostępne w sieci Wi-Fi';
 }
 
 export function PlayerBar({
@@ -90,7 +99,9 @@ export function PlayerBar({
 }: PlayerBarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const loadedAudioSrcRef = useRef<string | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
+  const [refreshingDevices, setRefreshingDevices] = useState(false);
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const playback = usePlayerStore((s) => s.playback);
@@ -203,7 +214,7 @@ export function PlayerBar({
     };
   }, [isRemoteMode, onSendRemoteCommand, setProgress]);
 
-  // Load local audio element (never plays locally when in remote mode)
+  // Single cohesive effect managing local <audio> loading & play/pause without duplicate play() races
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) {
@@ -211,9 +222,9 @@ export function PlayerBar({
     }
 
     if (!resolvedAudioUrl) {
+      loadedAudioSrcRef.current = null;
       audio.pause();
       audio.removeAttribute('src');
-      audio.load();
       return;
     }
 
@@ -247,39 +258,29 @@ export function PlayerBar({
     }
 
     lastForwardedUrlRef.current = resolvedAudioUrl;
-    audio.src = resolvedAudioUrl;
-    audio.load();
-    if (isPlaying) {
-      void audio.play().catch(() => {
-        setIsPlaying(false);
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedAudioUrl]);
 
-  // Ensure local <audio> stays paused whenever playback switches to another device
-  useEffect(() => {
-    if (isRemoteMode) {
-      lastForwardedUrlRef.current = resolvedAudioUrl;
-      audioRef.current?.pause();
+    if (loadedAudioSrcRef.current !== resolvedAudioUrl) {
+      loadedAudioSrcRef.current = resolvedAudioUrl;
+      audio.src = resolvedAudioUrl;
+      audio.load();
     }
-  }, [isRemoteMode, resolvedAudioUrl]);
 
-  // Sync play/pause locally
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !resolvedAudioUrl || isRemoteMode) {
-      return;
-    }
     if (isPlaying) {
-      void audio.play().catch(() => {
-        setIsPlaying(false);
-      });
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        void playPromise.catch((err: unknown) => {
+          const name = err instanceof Error ? err.name : '';
+          // Ignore harmless AbortError caused by rapid track switching / reloading
+          if (name !== 'AbortError') {
+            setIsPlaying(false);
+          }
+        });
+      }
     } else {
       audio.pause();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, resolvedAudioUrl, isRemoteMode]);
+  }, [resolvedAudioUrl, isPlaying, isRemoteMode]);
 
   // Keep local <audio> volume & mute in sync
   useEffect(() => {
@@ -359,11 +360,18 @@ export function PlayerBar({
   const progressPct = Math.min(100, Math.max(0, (displayedPositionMs / maxDuration) * 100));
   const volumePct = Math.round(displayedVolume * 100);
 
+  const handleRefreshDevices = () => {
+    setRefreshingDevices(true);
+    void onRefreshDevices().finally(() => {
+      window.setTimeout(() => setRefreshingDevices(false), 600);
+    });
+  };
+
   const handleOpenConnectMenu = () => {
     const next = !connectMenuOpen;
     setConnectMenuOpen(next);
     if (next) {
-      void onRefreshDevices();
+      handleRefreshDevices();
     }
   };
 
@@ -416,8 +424,23 @@ export function PlayerBar({
             }
           }}
           onEnded={() => void onEnded()}
-          onError={() => {
-            setIsPlaying(false);
+          onError={(e) => {
+            const el = e.currentTarget;
+            // Ignore spurious error events when no audio src is currently attached
+            if (!el.getAttribute('src') || !resolvedAudioUrl || isRemoteMode) {
+              return;
+            }
+            const code = el.error?.code;
+            const msg = el.error?.message || `Kod błędu audio: ${code ?? 'nieznany'}`;
+            console.error('[Sonus Desktop] <audio> error:', {
+              code,
+              message: el.error?.message,
+              src: el.currentSrc,
+            });
+            playerStore.setState({
+              isPlaying: false,
+              error: `Nie udało się odtworzyć audio (${msg})`,
+            });
           }}
         />
 
@@ -598,7 +621,7 @@ export function PlayerBar({
             </span>
           )}
 
-          {/* Minimal "Odtwarzaj na" Popover */}
+          {/* Desktop "Odtwarzaj na" Popover */}
           <div className="connect-popover-anchor" ref={popoverRef}>
             <button
               type="button"
@@ -611,31 +634,36 @@ export function PlayerBar({
 
             {connectMenuOpen && (
               <div className="connect-popover" role="dialog" aria-label="Odtwarzaj na">
-                <div className="connect-popover-handle" />
-                <div className="connect-popover-title">Odtwarzaj na</div>
+                <div className="connect-popover-header">
+                  <span className="connect-popover-title">Odtwarzaj na</span>
+                  <button
+                    type="button"
+                    className={`connect-refresh-btn ${refreshingDevices ? 'spinning' : ''}`}
+                    title="Odśwież urządzenia w sieci Wi-Fi"
+                    onClick={handleRefreshDevices}
+                  >
+                    <RefreshCw size={14} />
+                  </button>
+                </div>
 
                 <div className="connect-device-list">
-                  {connectDevices.map((device, index) => {
+                  {connectDevices.map((device) => {
                     const displayName = device.isCurrentDevice
                       ? 'Ten komputer'
                       : device.deviceName;
-                    const subtitle = device.isActive
-                      ? 'Odtwarza teraz'
-                      : 'Dostępne w sieci Wi-Fi';
+                    const subtitle = getDeviceSubtitle(device);
                     return (
                       <button
                         key={device.deviceId}
                         type="button"
-                        className={`connect-device-row ${
-                          index < connectDevices.length - 1 ? 'with-divider' : ''
-                        }`}
+                        className={`connect-device-row ${device.isActive ? 'active' : ''}`}
                         onClick={() => {
                           void onSelectDevice(device);
                           setConnectMenuOpen(false);
                         }}
                       >
-                        <div className="connect-device-icon">
-                          <DeviceOutlineIcon type={device.type} />
+                        <div className={`connect-device-icon ${device.isActive ? 'active' : ''}`}>
+                          <DesktopDeviceIcon type={device.type} />
                         </div>
                         <div className="connect-device-meta">
                           <div className="connect-device-name">{displayName}</div>

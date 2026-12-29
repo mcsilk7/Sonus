@@ -1487,38 +1487,68 @@ button:disabled {
 .connect-popover {
   position: absolute;
   right: 0;
-  bottom: calc(100% + 14px);
-  width: 344px;
-  background: #1B1A22;
-  border: 1px solid #282734;
-  border-radius: 20px;
-  padding: 12px 22px 18px;
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.65);
+  bottom: calc(100% + 12px);
+  width: 316px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-pill);
+  border-radius: var(--radius-xl);
+  padding: 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58);
   display: flex;
   flex-direction: column;
+  gap: 8px;
   z-index: 60;
 }
 
-.connect-popover-handle {
-  width: 36px;
-  height: 4px;
-  border-radius: 999px;
-  background: #3E3D4B;
-  margin: 0 auto 14px;
+.connect-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 8px;
+  border-bottom: 1px solid var(--border-row);
 }
 
 .connect-popover-title {
-  font-size: 19px;
+  font-size: 14px;
   font-weight: 700;
-  color: #F4F3F8;
-  margin-bottom: 10px;
+  color: var(--text-primary);
   letter-spacing: -0.01em;
+}
+
+.connect-refresh-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.connect-refresh-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.connect-refresh-btn.spinning svg {
+  animation: sonus-spin 0.65s linear infinite;
+}
+
+@keyframes sonus-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .connect-device-list {
   display: flex;
   flex-direction: column;
-  max-height: 290px;
+  gap: 4px;
+  max-height: 280px;
   overflow-y: auto;
 }
 
@@ -1526,36 +1556,40 @@ button:disabled {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px 4px;
-  border: none;
-  border-radius: 10px;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   background: transparent;
   text-align: left;
   cursor: pointer;
-  transition: background 0.14s ease;
-}
-
-.connect-device-row.with-divider {
-  border-bottom: 1px solid #282734;
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
+  transition: background 0.14s ease, border-color 0.14s ease;
 }
 
 .connect-device-row:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--bg-hover);
+}
+
+.connect-device-row.active {
+  background: var(--bg-elevated);
+  border-color: var(--border-pill);
 }
 
 .connect-device-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: #262530;
-  color: #F4F3F8;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--bg-control);
+  color: var(--text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.connect-device-icon.active {
+  background: var(--accent-tint);
+  color: var(--accent);
 }
 
 .connect-device-meta {
@@ -1564,17 +1598,17 @@ button:disabled {
 }
 
 .connect-device-name {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
-  color: #F4F3F8;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .connect-device-sub {
-  font-size: 13px;
-  color: #8B8A9B;
+  font-size: 11.5px;
+  color: var(--text-dim);
   margin-top: 2px;
   white-space: nowrap;
   overflow: hidden;
@@ -1582,10 +1616,11 @@ button:disabled {
 }
 
 .connect-online-dot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #6CC070;
+  background: #6cc070;
+  box-shadow: 0 0 8px rgba(108, 192, 112, 0.55);
   flex-shrink: 0;
 }
 

@@ -27,6 +27,7 @@ export interface DesktopCastPlaybackPayload {
 }
 
 export interface DesktopCastStatusPayload {
+  hostname?: string;
   devices: DesktopCastDeviceRaw[];
   activeDevice: DesktopCastDeviceRaw | null;
   playback?: DesktopCastPlaybackPayload | null;
@@ -41,6 +42,7 @@ export interface DesktopCastMediaRequest {
   mimeType?: string | null;
   durationMs?: number;
   positionMs?: number;
+  authToken?: string | null;
 }
 
 export interface SonusDesktopCastBridge {

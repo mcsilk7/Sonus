@@ -37,6 +37,7 @@ function sendToRenderer(channel: string, payload: unknown): void {
 }
 
 interface CastStatusPayload {
+  hostname: string;
   devices: TvCastDevice[];
   activeDevice: TvCastDevice | null;
   playback: CastPlaybackState | null;
@@ -44,6 +45,7 @@ interface CastStatusPayload {
 
 function buildCastStatus(): CastStatusPayload {
   return {
+    hostname: os.hostname(),
     devices: castManager ? castManager.getDevices() : [],
     activeDevice: castManager ? castManager.getActiveDevice() : null,
     playback: castManager ? castManager.getPlaybackState() : null,
