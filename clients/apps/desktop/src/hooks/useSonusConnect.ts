@@ -133,6 +133,7 @@ export function useSonusConnect(
   const manualOfflineMode = useOfflineStore((s) => s.manualOfflineMode);
 
   const clientRef = useRef<StompConnectClient | null>(null);
+  const lastCastDispatchRef = useRef<{ deviceId: string; trackId: string; at: number } | null>(null);
   const notifyRef = useRef(onNotify);
   notifyRef.current = onNotify;
 
@@ -345,7 +346,70 @@ export function useSonusConnect(
     };
   }, [handleIncomingCommand, isAuthenticated, isOnline, manualOfflineMode, selfDeviceId, selfDeviceName, userId]);
 
-  // Subscribe to Electron local TV Cast discovery (Chromecast / DLNA)
+  const castTrackToTv = useCallback(
+    async (
+      device: ConnectDevice,
+      track: Track,
+      positionMs: number,
+      allowDuplicate = false
+    ) => {
+      if (!castBridge) {
+        notifyRef.current('Przesyłanie na TV jest dostępne w aplikacji desktopowej Electron.');
+        return;
+      }
+      const now = Date.now();
+      const prevDispatch = lastCastDispatchRef.current;
+      if (
+        !allowDuplicate &&
+        prevDispatch &&
+        prevDispatch.deviceId === device.deviceId &&
+        prevDispatch.trackId === track.id &&
+        now - prevDispatch.at < 1500
+      ) {
+        return;
+      }
+      lastCastDispatchRef.current = { deviceId: device.deviceId, trackId: track.id, at: now };
+      try {
+        const castInfo = await apiClient.createCastUrl(track.id, 'mp3');
+        playerStore.getState().setIsPlaying(false);
+        await castBridge.play(device.deviceId, {
+          url: castInfo.castUrl,
+          title: castInfo.title,
+          artist: castInfo.artist,
+          album: track.album ?? null,
+          coverUrl: castInfo.coverUrl,
+          mimeType: castInfo.mimeType,
+          durationMs: castInfo.durationMs,
+          positionMs,
+        });
+        desktopConnectStore.getState().setActiveCastDevice(device);
+        const s = playerStore.getState();
+        desktopConnectStore.getState().applyRemotePlaybackState({
+          deviceId: device.deviceId,
+          isActive: true,
+          isPlaying: true,
+          currentTrack: track,
+          positionMs,
+          durationMs: castInfo.durationMs || track.durationMs || 0,
+          volume: s.isMuted ? 0 : s.volume,
+          queue: s.queue,
+          currentIndex: s.currentIndex,
+          repeatMode: s.repeatMode,
+          shuffle: s.shuffle,
+          autoplayEnabled: s.autoplayEnabled,
+          updatedAt: Date.now(),
+        });
+        notifyRef.current(`Odtwarzanie na: ${device.deviceName}`);
+      } catch (err) {
+        notifyRef.current(
+          err instanceof Error ? err.message : `Nie udało się połączyć z ${device.deviceName}`
+        );
+      }
+    },
+    [castBridge]
+  );
+
+  // Subscribe to Electron local TV Cast discovery, live playback status & track-ended auto-advance
   useEffect(() => {
     if (!castBridge) {
       return;
@@ -356,17 +420,66 @@ export function useSonusConnect(
       }
       const mapped = payload.devices.map(mapRawCastDevice);
       desktopConnectStore.getState().setLocalCastDevices(mapped);
-      desktopConnectStore
-        .getState()
-        .setActiveCastDevice(payload.activeDevice ? mapRawCastDevice(payload.activeDevice) : null);
+      const activeTv = payload.activeDevice ? mapRawCastDevice(payload.activeDevice) : null;
+      desktopConnectStore.getState().setActiveCastDevice(activeTv);
+
+      if (activeTv && payload.playback) {
+        const local = playerStore.getState();
+        desktopConnectStore.getState().applyRemotePlaybackState({
+          deviceId: activeTv.deviceId,
+          isActive: true,
+          isPlaying: payload.playback.isPlaying,
+          currentTrack: local.currentTrack,
+          positionMs: payload.playback.positionMs,
+          durationMs:
+            payload.playback.durationMs ||
+            local.durationMs ||
+            local.currentTrack?.durationMs ||
+            0,
+          volume: payload.playback.volume,
+          queue: local.queue,
+          currentIndex: local.currentIndex,
+          repeatMode: local.repeatMode,
+          shuffle: local.shuffle,
+          autoplayEnabled: local.autoplayEnabled,
+          updatedAt: payload.playback.updatedAt,
+        });
+      }
     };
 
     void castBridge.getStatus().then(applyPayload).catch(() => {});
-    const unsub = castBridge.onStatusChanged(applyPayload);
+    const unsubStatus = castBridge.onStatusChanged(applyPayload);
+    const unsubEnded = castBridge.onTrackEnded(() => {
+      void (async () => {
+        const activeTv = desktopConnectStore.getState().activeCastDevice;
+        if (!activeTv) {
+          return;
+        }
+        const beforeTrack = playerStore.getState().currentTrack;
+        const repeat = playerStore.getState().repeatMode;
+
+        if (repeat === 'ONE' && beforeTrack) {
+          await castTrackToTv(activeTv, beforeTrack, 0, true);
+          return;
+        }
+
+        await playerStore.getState().handleTrackEnded();
+        const after = playerStore.getState();
+        // Keep local audio paused while advancing on TV
+        after.setIsPlaying(false);
+        if (after.currentTrack && after.currentTrack.id !== beforeTrack?.id) {
+          await castTrackToTv(activeTv, after.currentTrack, 0);
+        } else if (after.currentTrack && repeat === 'ALL') {
+          await castTrackToTv(activeTv, after.currentTrack, 0, true);
+        }
+      })();
+    });
+
     return () => {
-      unsub();
+      unsubStatus();
+      unsubEnded();
     };
-  }, [castBridge]);
+  }, [castBridge, castTrackToTv]);
 
   // Publish playback state immediately on state changes & every 1s while playing locally
   useEffect(() => {
@@ -392,35 +505,6 @@ export function useSonusConnect(
     return () => window.clearInterval(timer);
   }, [connectionStatus, currentTrackId, isMuted, isPlaying, queueLength, volume]);
 
-  const castTrackToTv = useCallback(
-    async (device: ConnectDevice, track: Track, positionMs: number) => {
-      if (!castBridge) {
-        notifyRef.current('Przesyłanie na TV jest dostępne w aplikacji desktopowej Electron.');
-        return;
-      }
-      try {
-        const castInfo = await apiClient.createCastUrl(track.id, 'mp3');
-        playerStore.getState().setIsPlaying(false);
-        await castBridge.play(device.deviceId, {
-          url: castInfo.castUrl,
-          title: castInfo.title,
-          artist: castInfo.artist,
-          coverUrl: castInfo.coverUrl,
-          mimeType: castInfo.mimeType,
-          durationMs: castInfo.durationMs,
-          positionMs,
-        });
-        desktopConnectStore.getState().setActiveCastDevice(device);
-        notifyRef.current(`Odtwarzanie na: ${device.deviceName}`);
-      } catch (err) {
-        notifyRef.current(
-          err instanceof Error ? err.message : `Nie udało się połączyć z ${device.deviceName}`
-        );
-      }
-    },
-    [castBridge]
-  );
-
   const stopCasting = useCallback(async () => {
     if (castBridge) {
       await castBridge.stop().catch(() => {});
@@ -431,8 +515,13 @@ export function useSonusConnect(
   const reclaimToThisDevice = useCallback(async () => {
     const state = desktopConnectStore.getState();
     if (state.activeCastDevice) {
+      const tvPosMs = state.remotePlaybackState?.positionMs ?? 0;
+      const tvWasPlaying = state.remotePlaybackState?.isPlaying !== false;
       await stopCasting();
-      playerStore.getState().setIsPlaying(true);
+      if (tvPosMs > 0) {
+        requestImmediateAudioSeek(tvPosMs);
+      }
+      playerStore.getState().setIsPlaying(tvWasPlaying);
       notifyRef.current('Przełączono odtwarzanie na ten komputer');
       return;
     }
@@ -546,7 +635,8 @@ export function useSonusConnect(
             }
             break;
           case 'NEXT': {
-            await playerStore.getState().nextTrack();
+            await playerStore.getState().nextTrack(true);
+            playerStore.getState().setIsPlaying(false);
             const next = playerStore.getState().currentTrack;
             if (next) {
               await castTrackToTv(state.activeCastDevice, next, 0);
@@ -555,6 +645,7 @@ export function useSonusConnect(
           }
           case 'PREV': {
             await playerStore.getState().previousTrack();
+            playerStore.getState().setIsPlaying(false);
             const prev = playerStore.getState().currentTrack;
             if (prev) {
               await castTrackToTv(state.activeCastDevice, prev, 0);
@@ -565,6 +656,13 @@ export function useSonusConnect(
             const track = payload.track as Track | undefined;
             const posMs = typeof payload.positionMs === 'number' ? payload.positionMs : 0;
             if (track) {
+              const s = playerStore.getState();
+              const foundIdx = s.queue.findIndex((t) => t.id === track.id);
+              if (foundIdx >= 0) {
+                playerStore.setState({ currentTrack: track, currentIndex: foundIdx, isPlaying: false });
+              } else {
+                playerStore.setState({ currentTrack: track, isPlaying: false });
+              }
               await castTrackToTv(state.activeCastDevice, track, posMs);
             }
             break;

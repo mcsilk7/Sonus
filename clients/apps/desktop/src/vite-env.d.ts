@@ -12,20 +12,31 @@ export interface DesktopCastDeviceRaw {
   name: string;
   host: string;
   port: number;
-  kind: 'chromecast' | 'dlna' | 'sonus';
+  kind: 'chromecast' | 'dlna';
   model?: string;
   location?: string;
+}
+
+export interface DesktopCastPlaybackPayload {
+  isPlaying: boolean;
+  positionMs: number;
+  durationMs: number;
+  volume: number;
+  playerState: 'IDLE' | 'PLAYING' | 'PAUSED' | 'BUFFERING';
+  updatedAt: number;
 }
 
 export interface DesktopCastStatusPayload {
   devices: DesktopCastDeviceRaw[];
   activeDevice: DesktopCastDeviceRaw | null;
+  playback?: DesktopCastPlaybackPayload | null;
 }
 
 export interface DesktopCastMediaRequest {
   url: string;
   title: string;
   artist: string;
+  album?: string | null;
   coverUrl?: string | null;
   mimeType?: string | null;
   durationMs?: number;
@@ -45,6 +56,7 @@ export interface SonusDesktopCastBridge {
   setVolume: (volume: number) => Promise<DesktopCastStatusPayload | null>;
   stop: () => Promise<DesktopCastStatusPayload | null>;
   onStatusChanged: (cb: (status: DesktopCastStatusPayload) => void) => () => void;
+  onTrackEnded: (cb: () => void) => () => void;
 }
 
 export interface SonusDesktopOfflineBridge {

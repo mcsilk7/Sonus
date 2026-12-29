@@ -117,31 +117,27 @@ export function NowPlayingView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onBack]);
 
-  const isCastTv =
-    activeConnectDevice?.type === 'CHROMECAST' || activeConnectDevice?.type === 'DLNA';
-  const useRemoteSnapshot = isRemoteMode && !isCastTv;
-
-  const currentTrack = useRemoteSnapshot
+  const currentTrack = isRemoteMode
     ? (remotePlaybackState?.currentTrack ?? localCurrentTrack)
     : localCurrentTrack;
-  const isPlaying = useRemoteSnapshot
+  const isPlaying = isRemoteMode
     ? Boolean(remotePlaybackState?.isPlaying)
     : localIsPlaying;
-  const positionMs = useRemoteSnapshot
+  const positionMs = isRemoteMode
     ? (remotePlaybackState?.positionMs ?? 0)
     : localPositionMs;
-  const durationMs = useRemoteSnapshot
+  const durationMs = isRemoteMode
     ? (remotePlaybackState?.durationMs || currentTrack?.durationMs || 0)
     : (localDurationMs || localCurrentTrack?.durationMs || 0);
-  const volume = useRemoteSnapshot
+  const volume = isRemoteMode
     ? (remotePlaybackState?.volume ?? localVolume)
     : isMuted
       ? 0
       : localVolume;
-  const queue = useRemoteSnapshot
+  const queue = isRemoteMode
     ? (remotePlaybackState?.queue ?? localQueue)
     : localQueue;
-  const currentIndex = useRemoteSnapshot
+  const currentIndex = isRemoteMode
     ? (remotePlaybackState?.currentIndex ?? localCurrentIndex)
     : localCurrentIndex;
 

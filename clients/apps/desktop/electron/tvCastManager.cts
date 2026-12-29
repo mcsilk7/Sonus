@@ -1,27 +1,29 @@
-import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
-import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
-import path from 'node:path';
+import { Readable } from 'node:stream';
 import { Bonjour, type Browser } from 'bonjour-service';
-import { Client as CastClient, DefaultMediaReceiver, type CastMediaPlayer } from 'castv2-client';
+import {
+  Client as CastClient,
+  DefaultMediaReceiver,
+  type CastMediaPlayer,
+  type CastPlayerStatus,
+} from 'castv2-client';
 
-export type NearbyDeviceKind = 'sonus' | 'chromecast' | 'dlna';
+export type TvDeviceKind = 'chromecast' | 'dlna';
 
-export interface NearbyDevice {
+export interface TvCastDevice {
   id: string;
   name: string;
   host: string;
   port: number;
-  kind: NearbyDeviceKind;
-  userId?: string;
+  kind: TvDeviceKind;
   model?: string;
-  version?: string;
+  location?: string;
   controlUrl?: string;
   renderingControlUrl?: string;
-  source: 'mdns' | 'ssdp' | 'manual';
+  source: 'mdns' | 'ssdp';
   lastSeenAt: number;
 }
 
@@ -36,20 +38,89 @@ export interface CastAudioMedia {
   positionMs?: number;
 }
 
-interface ActiveProxyStream {
+export interface CastPlaybackState {
+  isPlaying: boolean;
+  positionMs: number;
+  durationMs: number;
+  volume: number;
+  playerState: 'IDLE' | 'PLAYING' | 'PAUSED' | 'BUFFERING';
+  updatedAt: number;
+}
+
+interface RelayEntry {
   token: string;
-  filePath: string;
-  fileSize: number;
+  audioUrl: string;
+  coverUrl: string | null;
   mimeType: string;
 }
 
-const DEFAULT_CAST_PROXY_PORT = 47891;
+const DEFAULT_DLNA_RELAY_PORT = 47892;
 const SSDP_ADDRESS = '239.255.255.250';
 const SSDP_PORT = 1900;
+const DEVICE_STALE_MS = 120_000;
 const SSDP_SEARCH_TARGETS = [
   'urn:schemas-upnp-org:device:MediaRenderer:1',
   'urn:schemas-upnp-org:service:AVTransport:1',
 ];
+
+const VIRTUAL_IFACE_PATTERN =
+  /^(lo|docker|br-|veth|virbr|vmnet|vboxnet|tailscale|ts\d|wg|tun|tap|utun|zt|cni|flannel|kube)/i;
+
+function isPrivateLanIpv4(ip: string): boolean {
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+    return false;
+  }
+  if (ip.startsWith('127.') || ip.startsWith('169.254.')) {
+    return false;
+  }
+  // Exclude Tailscale CGNAT 100.64.0.0/10
+  const parts = ip.split('.').map(Number);
+  if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) {
+    return false;
+  }
+  return true;
+}
+
+function getPhysicalLanIpv4s(): string[] {
+  const nets = os.networkInterfaces();
+  const preferred: string[] = [];
+  const fallback: string[] = [];
+
+  for (const [ifaceName, addrs] of Object.entries(nets)) {
+    if (!addrs || VIRTUAL_IFACE_PATTERN.test(ifaceName)) {
+      continue;
+    }
+    for (const addr of addrs) {
+      if (addr.family !== 'IPv4' || addr.internal) {
+        continue;
+      }
+      if (!isPrivateLanIpv4(addr.address)) {
+        continue;
+      }
+      if (
+        addr.address.startsWith('192.168.') ||
+        addr.address.startsWith('10.') ||
+        /^(wl|en|eth|wi-fi|ethernet)/i.test(ifaceName)
+      ) {
+        preferred.push(addr.address);
+      } else {
+        fallback.push(addr.address);
+      }
+    }
+  }
+
+  return Array.from(new Set([...preferred, ...fallback]));
+}
+
+function pickBestLanIpForTarget(targetHost: string): string | null {
+  const lanIps = getPhysicalLanIpv4s();
+  if (lanIps.length === 0) {
+    return null;
+  }
+  const targetPrefix = targetHost.split('.').slice(0, 3).join('.');
+  const sameSubnet = lanIps.find((ip) => ip.startsWith(`${targetPrefix}.`));
+  return sameSubnet ?? lanIps[0];
+}
 
 function escapeXml(value: string): string {
   return value
@@ -66,6 +137,27 @@ function formatDlnaTime(positionMs: number): string {
   const mins = Math.floor((totalSec % 3600) / 60);
   const secs = totalSec % 60;
   return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function parseDlnaTimeMs(raw: string | null): number {
+  if (!raw) {
+    return 0;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'NOT_IMPLEMENTED' || trimmed === 'END_OF_MEDIA') {
+    return 0;
+  }
+  const parts = trimmed.split(':');
+  if (parts.length !== 3) {
+    return 0;
+  }
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  const s = Number(parts[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(m) || !Number.isFinite(s)) {
+    return 0;
+  }
+  return Math.max(0, Math.round((h * 3600 + m * 60 + s) * 1000));
 }
 
 function pickIpv4(addresses?: string[], fallback?: string): string | null {
@@ -110,130 +202,59 @@ function extractServiceControlUrl(
   return null;
 }
 
-function isLikelyMp3Buffer(buf: Buffer): boolean {
-  if (buf.length < 4) {
-    return false;
-  }
-  // ID3v2 header ("ID3")
-  if (buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) {
-    return true;
-  }
-  // MPEG Audio frame sync (11 set bits: 0xFF followed by 0xE0 mask)
-  return buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
-}
-
-function parseByteRange(
-  rangeHeader: string,
-  totalSize: number
-): { start: number; end: number } | null {
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
-  if (!match) {
-    return null;
-  }
-  const [, rawStart, rawEnd] = match;
-  if (!rawStart && !rawEnd) {
-    return null;
-  }
-  if (!rawStart) {
-    const suffixLen = Number(rawEnd);
-    if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
-      return null;
-    }
-    const start = Math.max(0, totalSize - suffixLen);
-    return { start, end: totalSize - 1 };
-  }
-  const start = Number(rawStart);
-  const end = rawEnd ? Math.min(Number(rawEnd), totalSize - 1) : totalSize - 1;
-  if (
-    !Number.isFinite(start) ||
-    !Number.isFinite(end) ||
-    start < 0 ||
-    start >= totalSize ||
-    end < start
-  ) {
-    return null;
-  }
-  return { start, end };
+export interface TvCastManagerCallbacks {
+  onStatusChanged: () => void;
+  onTrackEnded: () => void;
 }
 
 /**
- * Discovers devices on the same LAN Wi-Fi network (explicitly bound to the physical LAN interface
- * so Docker bridge interfaces do not swallow mDNS/SSDP traffic):
- * - Other Sonus apps (`_sonus._tcp`)
- * - Chromecast / Google TV / Android TV (`_googlecast._tcp`)
- * - Smart TVs & speakers via DLNA / UPnP MediaRenderer (SSDP multicast)
+ * Discovers and controls TVs & network speakers on the local Wi-Fi network:
+ * - Chromecast / Google TV / Android TV via `bonjour-service` (`_googlecast._tcp`) + `castv2-client`
+ * - Smart TVs & UPnP MediaRenderers (Samsung, LG, Sony, etc.) via SSDP + DLNA AVTransport/RenderingControl SOAP
  *
- * Includes a built-in LAN HTTP audio proxy (preserving MinIO/R2 SigV4 signatures and transcoding
- * WebM/Opus to universal MP3 via ffmpeg when needed by Smart TVs).
+ * Uses the signed backend Cast URL (`/api/v1/cast/stream/{castToken}`) directly on Chromecast,
+ * and a zero-ffmpeg, zero-disk HTTP streaming relay for DLNA TVs when the backend URL is HTTPS.
  */
-export class LanDeviceAndCastManager {
-  private readonly getSelfInfo: () => { deviceName: string; host: string; port: number };
-  private readonly onChanged: () => void;
+export class TvCastManager {
+  private readonly callbacks: TvCastManagerCallbacks;
 
   private bonjour: Bonjour | null = null;
-  private sonusBrowser: Browser | null = null;
   private castBrowser: Browser | null = null;
   private ssdpTimer: ReturnType<typeof setInterval> | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
 
-  private proxyServer: http.Server | null = null;
-  private proxyPort = DEFAULT_CAST_PROXY_PORT;
-  private activeProxyStream: ActiveProxyStream | null = null;
-  private activeFfmpegProcesses = new Set<ChildProcess>();
+  private relayServer: http.Server | null = null;
+  private relayPort = DEFAULT_DLNA_RELAY_PORT;
+  private activeRelay: RelayEntry | null = null;
 
-  private devices = new Map<string, NearbyDevice>();
-  private activeCastDevice: NearbyDevice | null = null;
+  private devices = new Map<string, TvCastDevice>();
+  private activeDevice: TvCastDevice | null = null;
+  private playbackState: CastPlaybackState | null = null;
 
   private castClient: CastClient | null = null;
   private castPlayer: CastMediaPlayer | null = null;
 
-  constructor(
-    getSelfInfo: () => { deviceName: string; host: string; port: number },
-    onChanged: () => void
-  ) {
-    this.getSelfInfo = getSelfInfo;
-    this.onChanged = onChanged;
+  /** Monotonic session counter to prevent duplicate track-ended triggers */
+  private trackSessionNonce = 0;
+  private endedNotifiedForNonce = -1;
+  private dlnaSawPlayingForNonce = -1;
+  private dlnaLoadTimestampMs = 0;
+  private isManuallyStopping = false;
+
+  constructor(callbacks: TvCastManagerCallbacks) {
+    this.callbacks = callbacks;
   }
 
   startDiscovery(): void {
     this.stopDiscovery();
-    const lanHost = this.getSelfInfo().host;
+    const lanIps = getPhysicalLanIpv4s();
 
+    // 1. Discover Chromecast / Android TV / Google TV via mDNS (`_googlecast._tcp`)
     try {
       const bonjourOpts = (
-        lanHost && lanHost !== '127.0.0.1' ? { interface: lanHost } : {}
+        lanIps.length > 0 ? { interface: lanIps[0] } : {}
       ) as ConstructorParameters<typeof Bonjour>[0];
       this.bonjour = new Bonjour(bonjourOpts);
-
-      // 1. Discover other Sonus apps in LAN
-      this.sonusBrowser = this.bonjour.find({ type: 'sonus', protocol: 'tcp' }, (svc) => {
-        const host = pickIpv4(svc.addresses, svc.referer?.address ?? svc.host);
-        if (!host) {
-          return;
-        }
-        const self = this.getSelfInfo();
-        const port = svc.port || 47890;
-        const txt = (svc.txt ?? {}) as Record<string, string>;
-        const name = txt.deviceName?.trim() || svc.name?.trim() || `Sonus (${host})`;
-
-        if (name === self.deviceName && port === self.port) {
-          return;
-        }
-
-        const id = `sonus:${host}:${port}`;
-        this.upsertDevice({
-          id,
-          name,
-          host,
-          port,
-          kind: 'sonus',
-          userId: txt.userId?.trim() || undefined,
-          version: txt.version,
-          source: 'mdns',
-          lastSeenAt: Date.now(),
-        });
-      });
-
-      // 2. Discover Chromecast / Google TV / Android TV
       this.castBrowser = this.bonjour.find({ type: 'googlecast', protocol: 'tcp' }, (svc) => {
         const host = pickIpv4(svc.addresses, svc.referer?.address ?? svc.host);
         if (!host) {
@@ -241,7 +262,7 @@ export class LanDeviceAndCastManager {
         }
         const port = svc.port || 8009;
         const txt = (svc.txt ?? {}) as Record<string, string>;
-        const friendlyName = txt.fn?.trim() || svc.name?.trim() || `TV (${host})`;
+        const friendlyName = txt.fn?.trim() || svc.name?.trim() || `Smart TV (${host})`;
         const model = txt.md?.trim() || 'Google Cast';
         const id = `chromecast:${txt.id || `${host}:${port}`}`;
 
@@ -257,20 +278,48 @@ export class LanDeviceAndCastManager {
         });
       });
     } catch {
-      // Non-fatal if mDNS browser cannot bind
+      // Fallback without explicit interface binding
+      try {
+        this.bonjour = new Bonjour();
+        this.castBrowser = this.bonjour.find({ type: 'googlecast', protocol: 'tcp' }, (svc) => {
+          const host = pickIpv4(svc.addresses, svc.referer?.address ?? svc.host);
+          if (!host) {
+            return;
+          }
+          const port = svc.port || 8009;
+          const txt = (svc.txt ?? {}) as Record<string, string>;
+          const friendlyName = txt.fn?.trim() || svc.name?.trim() || `Smart TV (${host})`;
+          const model = txt.md?.trim() || 'Google Cast';
+          const id = `chromecast:${txt.id || `${host}:${port}`}`;
+          this.upsertDevice({
+            id,
+            name: friendlyName,
+            host,
+            port,
+            kind: 'chromecast',
+            model,
+            source: 'mdns',
+            lastSeenAt: Date.now(),
+          });
+        });
+      } catch {
+        this.bonjour = null;
+        this.castBrowser = null;
+      }
     }
 
-    // 3. Discover DLNA / UPnP Smart TVs on the physical LAN interface
-    void this.scanSsdpOnce();
+    // 2. Discover DLNA / UPnP Smart TVs via SSDP multicast across all physical LAN interfaces
+    void this.scanSsdpAllInterfaces();
     this.ssdpTimer = setInterval(() => {
-      void this.scanSsdpOnce();
+      this.pruneStaleDevices();
+      void this.scanSsdpAllInterfaces();
     }, 25_000);
   }
 
   refreshDiscovery(): void {
-    void this.scanSsdpOnce();
+    this.pruneStaleDevices();
+    void this.scanSsdpAllInterfaces();
     try {
-      this.sonusBrowser?.update();
       this.castBrowser?.update();
     } catch {
       this.startDiscovery();
@@ -283,85 +332,75 @@ export class LanDeviceAndCastManager {
       this.ssdpTimer = null;
     }
     try {
-      this.sonusBrowser?.stop();
       this.castBrowser?.stop();
       this.bonjour?.destroy();
     } catch {
       // Ignore cleanup errors
     }
-    this.sonusBrowser = null;
     this.castBrowser = null;
     this.bonjour = null;
   }
 
-  getDevices(): NearbyDevice[] {
-    return Array.from(this.devices.values()).sort((a, b) => {
-      if (a.kind !== b.kind) {
-        const order: Record<NearbyDeviceKind, number> = {
-          sonus: 0,
-          chromecast: 1,
-          dlna: 2,
-        };
-        return order[a.kind] - order[b.kind];
-      }
-      return a.name.localeCompare(b.name);
-    });
+  getDevices(): TvCastDevice[] {
+    return Array.from(this.devices.values()).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  getActiveCastDevice(): NearbyDevice | null {
-    return this.activeCastDevice ? { ...this.activeCastDevice } : null;
+  getActiveDevice(): TvCastDevice | null {
+    return this.activeDevice ? { ...this.activeDevice } : null;
   }
 
-  async castMediaToDevice(deviceId: string, media: CastAudioMedia): Promise<NearbyDevice> {
+  getPlaybackState(): CastPlaybackState | null {
+    return this.playbackState ? { ...this.playbackState } : null;
+  }
+
+  async castMediaToDevice(deviceId: string, media: CastAudioMedia): Promise<TvCastDevice> {
     const target = this.devices.get(deviceId);
     if (!target) {
-      throw new Error('Wybrane urządzenie nie jest już dostępne w sieci.');
-    }
-    if (target.kind === 'sonus') {
-      throw new Error('Urządzenia Sonus łączą się automatycznie przez Sonus Connect.');
+      throw new Error('Wybrany telewizor nie jest już dostępny w sieci Wi-Fi.');
     }
 
-    if (this.activeCastDevice && this.activeCastDevice.id !== target.id) {
+    if (this.activeDevice && this.activeDevice.id !== target.id) {
       await this.stopCast();
     }
 
-    await this.ensureProxyServer();
-    const token = crypto.randomBytes(12).toString('hex');
+    this.stopStatusPolling();
+    this.isManuallyStopping = false;
+    this.trackSessionNonce += 1;
+    const currentNonce = this.trackSessionNonce;
+    this.endedNotifiedForNonce = -1;
+    this.dlnaSawPlayingForNonce = -1;
+    this.dlnaLoadTimestampMs = Date.now();
 
-    // Always prepare a real, seekable, universal CBR MP3 file (audio-only, no video/art streams)
-    // so Smart TVs receive exact Content-Length + HTTP 206 Range support and never reject format.
-    const prepared = await this.prepareUniversalMp3(token, media);
-
-    this.cleanupActiveProxyFile();
-    this.activeProxyStream = {
-      token,
-      filePath: prepared.filePath,
-      fileSize: prepared.fileSize,
-      mimeType: 'audio/mpeg',
-    };
-
-    const lanHost = this.getSelfInfo().host;
-    const proxyUrl = `http://${lanHost}:${this.proxyPort}/cast/${token}.mp3`;
-
-    const preparedMedia: CastAudioMedia = {
-      ...media,
-      url: proxyUrl,
-      mimeType: 'audio/mpeg',
-    };
+    const initialDurationMs = media.durationMs ?? 0;
+    const initialPositionMs = media.positionMs ?? 0;
+    const prevVolume = this.playbackState?.volume ?? 0.85;
 
     if (target.kind === 'chromecast') {
-      await this.castToChromecast(target, preparedMedia);
-    } else if (target.kind === 'dlna') {
-      await this.castToDlna(target, preparedMedia, prepared.fileSize);
+      // Chromecast DefaultMediaReceiver supports HTTPS Cast URLs directly!
+      await this.castToChromecast(target, media, currentNonce);
+    } else {
+      // DLNA TVs often reject HTTPS (TLS 1.3 / Let's Encrypt) -> use lightweight zero-disk HTTP relay
+      const dlnaMedia = await this.prepareDlnaMediaUrls(target, media);
+      await this.castToDlna(target, dlnaMedia);
     }
 
-    this.activeCastDevice = target;
-    this.onChanged();
+    this.activeDevice = target;
+    this.playbackState = {
+      isPlaying: true,
+      positionMs: initialPositionMs,
+      durationMs: initialDurationMs,
+      volume: prevVolume,
+      playerState: 'PLAYING',
+      updatedAt: Date.now(),
+    };
+
+    this.startStatusPolling(target, currentNonce);
+    this.callbacks.onStatusChanged();
     return target;
   }
 
   async pauseCast(): Promise<void> {
-    const target = this.activeCastDevice;
+    const target = this.activeDevice;
     if (!target) {
       return;
     }
@@ -377,10 +416,19 @@ export class LanDeviceAndCastManager {
         '<InstanceID>0</InstanceID>'
       );
     }
+    if (this.playbackState) {
+      this.playbackState = {
+        ...this.playbackState,
+        isPlaying: false,
+        playerState: 'PAUSED',
+        updatedAt: Date.now(),
+      };
+      this.callbacks.onStatusChanged();
+    }
   }
 
   async resumeCast(): Promise<void> {
-    const target = this.activeCastDevice;
+    const target = this.activeDevice;
     if (!target) {
       return;
     }
@@ -396,30 +444,48 @@ export class LanDeviceAndCastManager {
         '<InstanceID>0</InstanceID><Speed>1</Speed>'
       );
     }
+    if (this.playbackState) {
+      this.playbackState = {
+        ...this.playbackState,
+        isPlaying: true,
+        playerState: 'PLAYING',
+        updatedAt: Date.now(),
+      };
+      this.callbacks.onStatusChanged();
+    }
   }
 
   async seekCast(positionMs: number): Promise<void> {
-    const target = this.activeCastDevice;
+    const target = this.activeDevice;
     if (!target) {
       return;
     }
+    const clampedMs = Math.max(0, Math.round(positionMs));
     if (target.kind === 'chromecast' && this.castPlayer) {
       await new Promise<void>((resolve) => {
-        this.castPlayer?.seek(Math.max(0, positionMs / 1000), () => resolve());
+        this.castPlayer?.seek(clampedMs / 1000, () => resolve());
       });
     } else if (target.kind === 'dlna' && target.controlUrl) {
       await this.sendDlnaSoap(
         target.controlUrl,
         'urn:schemas-upnp-org:service:AVTransport:1',
         'Seek',
-        `<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>${formatDlnaTime(positionMs)}</Target>`
+        `<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>${formatDlnaTime(clampedMs)}</Target>`
       );
+    }
+    if (this.playbackState) {
+      this.playbackState = {
+        ...this.playbackState,
+        positionMs: clampedMs,
+        updatedAt: Date.now(),
+      };
+      this.callbacks.onStatusChanged();
     }
   }
 
   async setCastVolume(volume: number): Promise<void> {
     const clamped = Math.min(1, Math.max(0, volume));
-    const target = this.activeCastDevice;
+    const target = this.activeDevice;
     if (!target) {
       return;
     }
@@ -436,16 +502,27 @@ export class LanDeviceAndCastManager {
         `<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>${volPct}</DesiredVolume>`
       );
     }
+    if (this.playbackState) {
+      this.playbackState = {
+        ...this.playbackState,
+        volume: clamped,
+        updatedAt: Date.now(),
+      };
+      this.callbacks.onStatusChanged();
+    }
   }
 
   async stopCast(): Promise<void> {
-    const target = this.activeCastDevice;
-    this.activeCastDevice = null;
-    this.killActiveFfmpeg();
-    this.cleanupActiveProxyFile();
+    this.isManuallyStopping = true;
+    this.stopStatusPolling();
+    const target = this.activeDevice;
+    this.activeDevice = null;
+    this.playbackState = null;
+    this.activeRelay = null;
 
     if (target?.kind === 'chromecast') {
       try {
+        this.castPlayer?.removeAllListeners?.('status');
         this.castPlayer?.stop();
       } catch {
         // Ignore stop errors
@@ -466,280 +543,99 @@ export class LanDeviceAndCastManager {
           '<InstanceID>0</InstanceID>'
         );
       } catch {
-        // Ignore stop error if TV already disconnected
+        // Ignore if TV already disconnected
       }
     }
 
-    this.onChanged();
+    this.callbacks.onStatusChanged();
   }
 
-  closeProxyServer(): void {
-    this.killActiveFfmpeg();
-    this.cleanupActiveProxyFile();
-    if (this.proxyServer) {
+  dispose(): void {
+    this.stopDiscovery();
+    this.stopStatusPolling();
+    void this.stopCast();
+    if (this.relayServer) {
       try {
-        this.proxyServer.close();
+        this.relayServer.close();
       } catch {
         // Ignore
       }
-      this.proxyServer = null;
+      this.relayServer = null;
     }
   }
 
-  private async ensureProxyServer(): Promise<void> {
-    if (this.proxyServer) {
-      return;
-    }
+  // ---------------------------------------------------------------------------
+  // Chromecast (castv2-client + DefaultMediaReceiver)
+  // ---------------------------------------------------------------------------
 
-    const bind = (port: number): Promise<http.Server> =>
-      new Promise((resolve, reject) => {
-        const srv = http.createServer((req, res) => {
-          void this.handleProxyRequest(req, res);
-        });
-        srv.once('error', reject);
-        srv.listen(port, '0.0.0.0', () => {
-          srv.removeListener('error', reject);
-          resolve(srv);
-        });
-      });
-
-    let srv: http.Server;
-    try {
-      srv = await bind(DEFAULT_CAST_PROXY_PORT);
-    } catch {
-      srv = await bind(0);
-    }
-
-    const addr = srv.address();
-    this.proxyPort = typeof addr === 'object' && addr !== null ? addr.port : DEFAULT_CAST_PROXY_PORT;
-    this.proxyServer = srv;
-  }
-
-  private cleanupActiveProxyFile(): void {
-    const prev = this.activeProxyStream;
-    this.activeProxyStream = null;
-    if (prev?.filePath) {
-      void fs.promises.unlink(prev.filePath).catch(() => {
-        // Ignore cleanup errors
-      });
-    }
-  }
-
-  private async prepareUniversalMp3(
-    token: string,
-    media: CastAudioMedia
-  ): Promise<{ filePath: string; fileSize: number }> {
-    this.killActiveFfmpeg();
-    const outPath = path.join(os.tmpdir(), `sonus-cast-${token}.mp3`);
-
-    const ffmpegResult = await new Promise<{ ok: boolean; enoent: boolean; stderr: string }>(
-      (resolve) => {
-        let stderr = '';
-        let settled = false;
-        const finish = (res: { ok: boolean; enoent: boolean; stderr: string }) => {
-          if (!settled) {
-            settled = true;
-            resolve(res);
-          }
-        };
-
-        let ff: ChildProcess;
-        try {
-          ff = spawn(
-            'ffmpeg',
-            [
-              '-hide_banner',
-              '-loglevel',
-              'error',
-              '-y',
-              '-i',
-              media.url,
-              '-vn',
-              '-sn',
-              '-dn',
-              '-map',
-              '0:a:0',
-              '-c:a',
-              'libmp3lame',
-              '-ar',
-              '44100',
-              '-ac',
-              '2',
-              '-b:a',
-              '192k',
-              '-write_xing',
-              '0',
-              '-id3v2_version',
-              '3',
-              '-metadata',
-              `title=${media.title}`,
-              '-metadata',
-              `artist=${media.artist}`,
-              outPath,
-            ],
-            { stdio: ['ignore', 'ignore', 'pipe'] }
-          );
-        } catch (err) {
-          const isEnoent = (err as NodeJS.ErrnoException)?.code === 'ENOENT';
-          finish({ ok: false, enoent: isEnoent, stderr: String(err) });
-          return;
-        }
-
-        this.activeFfmpegProcesses.add(ff);
-        ff.stderr?.on('data', (chunk: Buffer) => {
-          stderr += chunk.toString('utf8');
-        });
-        ff.on('error', (err: NodeJS.ErrnoException) => {
-          this.activeFfmpegProcesses.delete(ff);
-          finish({ ok: false, enoent: err.code === 'ENOENT', stderr: err.message });
-        });
-        ff.on('close', (code) => {
-          this.activeFfmpegProcesses.delete(ff);
-          finish({ ok: code === 0, enoent: false, stderr: stderr.trim() });
-        });
-      }
-    );
-
-    if (ffmpegResult.ok) {
-      const stat = await fs.promises.stat(outPath).catch(() => null);
-      if (stat && stat.size > 0) {
-        return { filePath: outPath, fileSize: stat.size };
-      }
-    }
-
-    // Clean up any partial file before attempting direct MP3 fallback
-    void fs.promises.unlink(outPath).catch(() => {});
-
-    // Fallback when ffmpeg isn't installed: if the source is ALREADY a genuine MP3, buffer it to disk
-    const upstream = await fetch(media.url);
-    if (!upstream.ok) {
-      throw new Error(`Nie udało się pobrać strumienia audio (HTTP ${upstream.status}).`);
-    }
-    const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
-    const data = Buffer.from(await upstream.arrayBuffer());
-
-    if (data.length > 0 && (contentType.includes('mpeg') || isLikelyMp3Buffer(data))) {
-      await fs.promises.writeFile(outPath, data);
-      return { filePath: outPath, fileSize: data.length };
-    }
-
-    if (ffmpegResult.enoent) {
-      throw new Error(
-        'Brak programu ffmpeg (zainstaluj: sudo pacman -S ffmpeg), aby skonwertować ten utwór do uniwersalnego audio MP3 dla telewizora.'
-      );
-    }
-
-    throw new Error(
-      ffmpegResult.stderr
-        ? `Nie udało się przygotować dźwięku dla telewizora: ${ffmpegResult.stderr}`
-        : 'Nie udało się przekonwertować utworu do formatu audio obsługiwanego przez telewizor.'
-    );
-  }
-
-  private async handleProxyRequest(
-    req: http.IncomingMessage,
-    res: http.ServerResponse
-  ): Promise<void> {
-    const active = this.activeProxyStream;
-    const reqUrl = req.url ?? '';
-    if (!active || !reqUrl.includes(active.token)) {
-      res.writeHead(404);
-      res.end('Not Found');
-      return;
-    }
-
-    const baseHeaders: Record<string, string> = {
-      'Access-Control-Allow-Origin': '*',
-      'Content-Type': active.mimeType,
-      'Accept-Ranges': 'bytes',
-      'transferMode.dlna.org': 'Streaming',
-      'contentFeatures.dlna.org':
-        'DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000',
-    };
-
-    if (req.method === 'HEAD') {
-      res.writeHead(200, {
-        ...baseHeaders,
-        'Content-Length': String(active.fileSize),
-      });
-      res.end();
-      return;
-    }
-
-    const rangeHeader = req.headers.range;
-    if (rangeHeader) {
-      const parsed = parseByteRange(rangeHeader, active.fileSize);
-      if (!parsed) {
-        res.writeHead(416, {
-          ...baseHeaders,
-          'Content-Range': `bytes */${active.fileSize}`,
-        });
-        res.end();
+  private attachChromecastListeners(player: CastMediaPlayer, sessionNonce: number): void {
+    player.removeAllListeners?.('status');
+    player.on('status', (status: CastPlayerStatus) => {
+      if (this.trackSessionNonce !== sessionNonce || !this.activeDevice) {
         return;
       }
+      this.applyChromecastStatus(status, sessionNonce);
+    });
+  }
 
-      const chunkSize = parsed.end - parsed.start + 1;
-      res.writeHead(206, {
-        ...baseHeaders,
-        'Content-Range': `bytes ${parsed.start}-${parsed.end}/${active.fileSize}`,
-        'Content-Length': String(chunkSize),
-      });
-
-      const stream = fs.createReadStream(active.filePath, {
-        start: parsed.start,
-        end: parsed.end,
-      });
-      stream.on('error', () => {
-        if (!res.writableEnded) {
-          res.end();
-        }
-      });
-      req.on('close', () => stream.destroy());
-      stream.pipe(res);
+  private applyChromecastStatus(status: CastPlayerStatus | undefined, sessionNonce: number): void {
+    if (!status || this.trackSessionNonce !== sessionNonce || this.isManuallyStopping) {
       return;
     }
 
-    res.writeHead(200, {
-      ...baseHeaders,
-      'Content-Length': String(active.fileSize),
-    });
-    const stream = fs.createReadStream(active.filePath);
-    stream.on('error', () => {
-      if (!res.writableEnded) {
-        res.end();
-      }
-    });
-    req.on('close', () => stream.destroy());
-    stream.pipe(res);
-  }
+    const playerState = status.playerState ?? this.playbackState?.playerState ?? 'IDLE';
+    const positionMs =
+      typeof status.currentTime === 'number' && Number.isFinite(status.currentTime)
+        ? Math.max(0, Math.round(status.currentTime * 1000))
+        : (this.playbackState?.positionMs ?? 0);
+    const durationMs =
+      typeof status.media?.duration === 'number' && status.media.duration > 0
+        ? Math.round(status.media.duration * 1000)
+        : (this.playbackState?.durationMs ?? 0);
+    const volume =
+      typeof status.volume?.level === 'number'
+        ? status.volume.muted
+          ? 0
+          : status.volume.level
+        : (this.playbackState?.volume ?? 0.85);
 
-  private killActiveFfmpeg(): void {
-    for (const proc of this.activeFfmpegProcesses) {
-      try {
-        if (!proc.killed) {
-          proc.kill('SIGKILL');
-        }
-      } catch {
-        // Ignore
-      }
+    this.playbackState = {
+      isPlaying: playerState === 'PLAYING' || playerState === 'BUFFERING',
+      positionMs,
+      durationMs,
+      volume,
+      playerState,
+      updatedAt: Date.now(),
+    };
+    this.callbacks.onStatusChanged();
+
+    if (
+      playerState === 'IDLE' &&
+      status.idleReason === 'FINISHED' &&
+      this.endedNotifiedForNonce !== sessionNonce
+    ) {
+      this.endedNotifiedForNonce = sessionNonce;
+      this.callbacks.onTrackEnded();
     }
-    this.activeFfmpegProcesses.clear();
   }
 
   private async castToChromecast(
-    device: NearbyDevice,
-    media: CastAudioMedia
+    device: TvCastDevice,
+    media: CastAudioMedia,
+    sessionNonce: number
   ): Promise<void> {
     const loadOnPlayer = (player: CastMediaPlayer): Promise<void> =>
       new Promise<void>((resolve, reject) => {
+        this.attachChromecastListeners(player, sessionNonce);
         player.load(
           {
             contentId: media.url,
             contentType: media.mimeType || 'audio/mpeg',
             streamType: 'BUFFERED',
+            duration: media.durationMs && media.durationMs > 0 ? media.durationMs / 1000 : undefined,
             metadata: {
               type: 0,
-              metadataType: 3,
+              metadataType: 3, // MusicTrackMediaMetadata (audio-only cover + title + artist)
               title: media.title,
               artist: media.artist,
               albumName: media.album ?? undefined,
@@ -750,17 +646,21 @@ export class LanDeviceAndCastManager {
             autoplay: true,
             currentTime: media.positionMs ? Math.max(0, media.positionMs / 1000) : 0,
           },
-          (err) => {
+          (err, status) => {
             if (err) {
               reject(err);
             } else {
+              if (status) {
+                this.applyChromecastStatus(status, sessionNonce);
+              }
               resolve();
             }
           }
         );
       });
 
-    if (this.activeCastDevice?.id === device.id && this.castPlayer && this.castClient) {
+    // Reuse active Chromecast session when switching tracks on the same TV
+    if (this.activeDevice?.id === device.id && this.castPlayer && this.castClient) {
       try {
         await loadOnPlayer(this.castPlayer);
         return;
@@ -808,7 +708,9 @@ export class LanDeviceAndCastManager {
         client.launch(DefaultMediaReceiver, (launchErr, player) => {
           if (launchErr || !player) {
             clearTimeout(timeout);
-            finishErr(launchErr ?? new Error('Nie udało się uruchomić odbiornika multimediów na TV'));
+            finishErr(
+              launchErr ?? new Error('Nie udało się uruchomić DefaultMediaReceiver na TV')
+            );
             return;
           }
           this.castClient = client;
@@ -823,23 +725,176 @@ export class LanDeviceAndCastManager {
             })
             .catch((loadErr) => {
               clearTimeout(timeout);
-              finishErr(loadErr instanceof Error ? loadErr : new Error('Błąd ładowania utworu na TV'));
+              finishErr(
+                loadErr instanceof Error ? loadErr : new Error('Błąd ładowania utworu na TV')
+              );
             });
         });
       });
     });
   }
 
-  private async castToDlna(
-    device: NearbyDevice,
-    media: CastAudioMedia,
-    fileSize: number
+  // ---------------------------------------------------------------------------
+  // DLNA / UPnP (AVTransport + RenderingControl + Lightweight HTTPS->HTTP Relay)
+  // ---------------------------------------------------------------------------
+
+  private async prepareDlnaMediaUrls(
+    target: TvCastDevice,
+    media: CastAudioMedia
+  ): Promise<CastAudioMedia> {
+    const needsAudioRelay = media.url.toLowerCase().startsWith('https://');
+    const needsCoverRelay = Boolean(media.coverUrl?.toLowerCase().startsWith('https://'));
+
+    if (!needsAudioRelay && !needsCoverRelay) {
+      this.activeRelay = null;
+      return media;
+    }
+
+    const lanIp = pickBestLanIpForTarget(target.host);
+    if (!lanIp) {
+      // Fallback: try direct URL if no LAN IPv4 could be determined
+      return media;
+    }
+
+    await this.ensureRelayServer();
+    const token = crypto.randomBytes(12).toString('hex');
+    this.activeRelay = {
+      token,
+      audioUrl: media.url,
+      coverUrl: media.coverUrl ?? null,
+      mimeType: media.mimeType || 'audio/mpeg',
+    };
+
+    const base = `http://${lanIp}:${this.relayPort}`;
+    return {
+      ...media,
+      url: needsAudioRelay ? `${base}/cast/${token}.mp3` : media.url,
+      coverUrl:
+        needsCoverRelay && media.coverUrl ? `${base}/cover/${token}.jpg` : media.coverUrl,
+      mimeType: 'audio/mpeg',
+    };
+  }
+
+  private async ensureRelayServer(): Promise<void> {
+    if (this.relayServer) {
+      return;
+    }
+
+    const bind = (port: number): Promise<http.Server> =>
+      new Promise((resolve, reject) => {
+        const srv = http.createServer((req, res) => {
+          void this.handleRelayRequest(req, res);
+        });
+        srv.once('error', reject);
+        srv.listen(port, '0.0.0.0', () => {
+          srv.removeListener('error', reject);
+          resolve(srv);
+        });
+      });
+
+    let srv: http.Server;
+    try {
+      srv = await bind(DEFAULT_DLNA_RELAY_PORT);
+    } catch {
+      srv = await bind(0);
+    }
+
+    const addr = srv.address();
+    this.relayPort =
+      typeof addr === 'object' && addr !== null ? addr.port : DEFAULT_DLNA_RELAY_PORT;
+    this.relayServer = srv;
+  }
+
+  private async handleRelayRequest(
+    req: http.IncomingMessage,
+    res: http.ServerResponse
   ): Promise<void> {
+    const relay = this.activeRelay;
+    const reqUrl = req.url ?? '';
+    if (!relay || !reqUrl.includes(relay.token)) {
+      res.writeHead(404);
+      res.end('Not Found');
+      return;
+    }
+
+    const isCover = reqUrl.startsWith('/cover/');
+    const upstreamUrl = isCover ? relay.coverUrl : relay.audioUrl;
+    if (!upstreamUrl) {
+      res.writeHead(404);
+      res.end('Not Found');
+      return;
+    }
+
+    const controller = new AbortController();
+    req.on('close', () => controller.abort());
+
+    const forwardHeaders: Record<string, string> = {};
+    if (!isCover && typeof req.headers.range === 'string') {
+      forwardHeaders.Range = req.headers.range;
+    }
+
+    try {
+      const upstream = await fetch(upstreamUrl, {
+        method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+        headers: forwardHeaders,
+        signal: controller.signal,
+      });
+
+      const outHeaders: Record<string, string> = {
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type':
+          upstream.headers.get('content-type') ||
+          (isCover ? 'image/jpeg' : relay.mimeType || 'audio/mpeg'),
+      };
+
+      const contentLength = upstream.headers.get('content-length');
+      if (contentLength) {
+        outHeaders['Content-Length'] = contentLength;
+      }
+      const contentRange = upstream.headers.get('content-range');
+      if (contentRange) {
+        outHeaders['Content-Range'] = contentRange;
+      }
+
+      if (!isCover) {
+        outHeaders['Accept-Ranges'] = 'bytes';
+        outHeaders['transferMode.dlna.org'] = 'Streaming';
+        outHeaders['contentFeatures.dlna.org'] =
+          'DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000';
+      }
+
+      res.writeHead(upstream.status, outHeaders);
+
+      if (req.method === 'HEAD' || !upstream.body) {
+        res.end();
+        return;
+      }
+
+      const nodeStream = Readable.fromWeb(
+        upstream.body as Parameters<typeof Readable.fromWeb>[0]
+      );
+      nodeStream.on('error', () => {
+        if (!res.writableEnded) {
+          res.end();
+        }
+      });
+      nodeStream.pipe(res);
+    } catch {
+      if (!res.headersSent) {
+        res.writeHead(502);
+      }
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  }
+
+  private async castToDlna(device: TvCastDevice, media: CastAudioMedia): Promise<void> {
     if (!device.controlUrl) {
       throw new Error(`Telewizor „${device.name}” nie udostępnia usługi DLNA AVTransport.`);
     }
 
-    // Best-effort reset of previous TV transport state before loading new audio
+    // Best-effort reset of previous TV transport state
     try {
       await this.sendDlnaSoap(
         device.controlUrl,
@@ -855,7 +910,9 @@ export class LanDeviceAndCastManager {
       media.durationMs && media.durationMs > 0
         ? ` duration="${formatDlnaTime(media.durationMs)}"`
         : '';
-    const sizeAttr = fileSize > 0 ? ` size="${fileSize}"` : '';
+    const coverTag = media.coverUrl
+      ? `<upnp:albumArtURI>${escapeXml(media.coverUrl)}</upnp:albumArtURI>`
+      : '';
 
     const fullDidl =
       `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" ` +
@@ -866,8 +923,9 @@ export class LanDeviceAndCastManager {
       `<dc:creator>${escapeXml(media.artist)}</dc:creator>` +
       `<upnp:artist>${escapeXml(media.artist)}</upnp:artist>` +
       (media.album ? `<upnp:album>${escapeXml(media.album)}</upnp:album>` : '') +
+      coverTag +
       `<upnp:class>object.item.audioItem.musicTrack</upnp:class>` +
-      `<res protocolInfo="http-get:*:audio/mpeg:DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"${sizeAttr}${durationAttr} bitrate="24000" sampleFrequency="44100" nrAudioChannels="2">${escapeXml(media.url)}</res>` +
+      `<res protocolInfo="http-get:*:audio/mpeg:DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"${durationAttr} bitrate="24000" sampleFrequency="44100" nrAudioChannels="2">${escapeXml(media.url)}</res>` +
       `</item></DIDL-Lite>`;
 
     const simpleDidl =
@@ -876,8 +934,10 @@ export class LanDeviceAndCastManager {
       `xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">` +
       `<item id="0" parentID="-1" restricted="1">` +
       `<dc:title>${escapeXml(media.title)}</dc:title>` +
+      `<upnp:artist>${escapeXml(media.artist)}</upnp:artist>` +
+      coverTag +
       `<upnp:class>object.item.audioItem.musicTrack</upnp:class>` +
-      `<res protocolInfo="http-get:*:audio/mpeg:*"${sizeAttr}${durationAttr}>${escapeXml(media.url)}</res>` +
+      `<res protocolInfo="http-get:*:audio/mpeg:*"${durationAttr}>${escapeXml(media.url)}</res>` +
       `</item></DIDL-Lite>`;
 
     const setUri = (metadata: string) =>
@@ -907,18 +967,18 @@ export class LanDeviceAndCastManager {
       '<InstanceID>0</InstanceID><Speed>1</Speed>'
     );
 
-    // Best-effort handoff seek if the track was already mid-song
+    // Best-effort handoff seek when switching mid-track
     if (media.positionMs && media.positionMs > 2500) {
       const targetPos = media.positionMs;
       setTimeout(() => {
-        if (this.activeCastDevice?.id === device.id && device.controlUrl) {
+        if (this.activeDevice?.id === device.id && device.controlUrl) {
           void this.sendDlnaSoap(
             device.controlUrl,
             'urn:schemas-upnp-org:service:AVTransport:1',
             'Seek',
             `<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>${formatDlnaTime(targetPos)}</Target>`
           ).catch(() => {
-            // Ignore if TV does not support immediate seek
+            // Ignore if TV does not allow immediate seek
           });
         }
       }, 650);
@@ -930,7 +990,7 @@ export class LanDeviceAndCastManager {
     serviceType: string,
     action: string,
     bodyXml: string
-  ): Promise<void> {
+  ): Promise<string> {
     const envelope =
       `<?xml version="1.0" encoding="utf-8"?>` +
       `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" ` +
@@ -951,11 +1011,148 @@ export class LanDeviceAndCastManager {
     if (!response.ok) {
       throw new Error(`Telewizor DLNA zwrócił błąd HTTP ${response.status} dla akcji ${action}`);
     }
+    return response.text();
   }
 
-  private async scanSsdpOnce(): Promise<void> {
+  // ---------------------------------------------------------------------------
+  // Live Status Polling & Track-End Detection (Chromecast + DLNA)
+  // ---------------------------------------------------------------------------
+
+  private startStatusPolling(target: TvCastDevice, sessionNonce: number): void {
+    this.stopStatusPolling();
+
+    this.pollTimer = setInterval(() => {
+      if (
+        this.trackSessionNonce !== sessionNonce ||
+        !this.activeDevice ||
+        this.activeDevice.id !== target.id ||
+        this.isManuallyStopping
+      ) {
+        return;
+      }
+
+      if (target.kind === 'chromecast') {
+        this.pollChromecastStatus(sessionNonce);
+      } else {
+        void this.pollDlnaStatus(target, sessionNonce);
+      }
+    }, 1000);
+  }
+
+  private stopStatusPolling(): void {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  private pollChromecastStatus(sessionNonce: number): void {
+    if (!this.castPlayer) {
+      return;
+    }
+    this.castPlayer.getStatus((err, status) => {
+      if (!err && status) {
+        this.applyChromecastStatus(status, sessionNonce);
+      }
+    });
+  }
+
+  private async pollDlnaStatus(device: TvCastDevice, sessionNonce: number): Promise<void> {
+    if (!device.controlUrl) {
+      return;
+    }
+    try {
+      const [transportXml, posXml] = await Promise.all([
+        this.sendDlnaSoap(
+          device.controlUrl,
+          'urn:schemas-upnp-org:service:AVTransport:1',
+          'GetTransportInfo',
+          '<InstanceID>0</InstanceID>'
+        ),
+        this.sendDlnaSoap(
+          device.controlUrl,
+          'urn:schemas-upnp-org:service:AVTransport:1',
+          'GetPositionInfo',
+          '<InstanceID>0</InstanceID>'
+        ),
+      ]);
+
+      if (
+        this.trackSessionNonce !== sessionNonce ||
+        !this.activeDevice ||
+        this.isManuallyStopping
+      ) {
+        return;
+      }
+
+      const transportState = (
+        extractXmlTag(transportXml, 'CurrentTransportState') || ''
+      ).toUpperCase();
+      const relTimeMs = parseDlnaTimeMs(extractXmlTag(posXml, 'RelTime'));
+      const trackDurMs =
+        parseDlnaTimeMs(extractXmlTag(posXml, 'TrackDuration')) ||
+        this.playbackState?.durationMs ||
+        0;
+
+      if (transportState === 'PLAYING') {
+        this.dlnaSawPlayingForNonce = sessionNonce;
+      }
+
+      const mappedState: CastPlaybackState['playerState'] =
+        transportState === 'PLAYING'
+          ? 'PLAYING'
+          : transportState === 'PAUSED_PLAYBACK'
+            ? 'PAUSED'
+            : transportState === 'TRANSITIONING'
+              ? 'BUFFERING'
+              : 'IDLE';
+
+      this.playbackState = {
+        isPlaying: mappedState === 'PLAYING' || mappedState === 'BUFFERING',
+        positionMs: relTimeMs,
+        durationMs: trackDurMs,
+        volume: this.playbackState?.volume ?? 0.85,
+        playerState: mappedState,
+        updatedAt: Date.now(),
+      };
+      this.callbacks.onStatusChanged();
+
+      // Detect natural end-of-track on DLNA renderer
+      const elapsedSinceLoadMs = Date.now() - this.dlnaLoadTimestampMs;
+      const reachedTrackEnd =
+        trackDurMs > 4000 &&
+        relTimeMs > 0 &&
+        trackDurMs - relTimeMs <= 1200 &&
+        this.dlnaSawPlayingForNonce === sessionNonce;
+      const transitionedToStopped =
+        (transportState === 'STOPPED' || transportState === 'NO_MEDIA_PRESENT') &&
+        this.dlnaSawPlayingForNonce === sessionNonce &&
+        elapsedSinceLoadMs > 3000;
+
+      if (
+        (transitionedToStopped || reachedTrackEnd) &&
+        this.endedNotifiedForNonce !== sessionNonce
+      ) {
+        this.endedNotifiedForNonce = sessionNonce;
+        this.callbacks.onTrackEnded();
+      }
+    } catch {
+      // Transient SOAP poll failure — keep current state and retry on next tick
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // SSDP Discovery across all physical LAN IPv4 interfaces
+  // ---------------------------------------------------------------------------
+
+  private async scanSsdpAllInterfaces(): Promise<void> {
+    const lanIps = getPhysicalLanIpv4s();
+    const bindTargets: Array<string | undefined> = lanIps.length > 0 ? lanIps : [undefined];
+    await Promise.all(bindTargets.map((ip) => this.scanSsdpOnInterface(ip)));
+  }
+
+  private async scanSsdpOnInterface(lanHost: string | undefined): Promise<void> {
     const seenLocations = new Set<string>();
-    const lanHost = this.getSelfInfo().host;
 
     await new Promise<void>((resolve) => {
       let socket: dgram.Socket;
@@ -999,14 +1196,14 @@ export class LanDeviceAndCastManager {
         void this.inspectDlnaLocation(location);
       });
 
-      socket.bind(0, lanHost !== '127.0.0.1' ? lanHost : undefined, () => {
+      socket.bind(0, lanHost, () => {
         try {
-          if (lanHost && lanHost !== '127.0.0.1') {
+          if (lanHost) {
             socket.setMulticastInterface(lanHost);
           }
           socket.setMulticastTTL(4);
         } catch {
-          // Continue even if OS rejects multicast interface tuning
+          // Continue even if OS rejects multicast tuning
         }
 
         for (const st of SSDP_SEARCH_TARGETS) {
@@ -1057,21 +1254,39 @@ export class LanDeviceAndCastManager {
         port: Number(parsedLoc.port) || 80,
         kind: 'dlna',
         model,
+        location: locationUrl,
         controlUrl,
         renderingControlUrl,
         source: 'ssdp',
         lastSeenAt: Date.now(),
       });
     } catch {
-      // Ignore unreachable/non-renderer UPnP devices
+      // Ignore unreachable or non-MediaRenderer UPnP devices
     }
   }
 
-  private upsertDevice(device: NearbyDevice): void {
+  private upsertDevice(device: TvCastDevice): void {
     const prev = this.devices.get(device.id);
     this.devices.set(device.id, device);
     if (!prev || prev.name !== device.name || prev.host !== device.host) {
-      this.onChanged();
+      this.callbacks.onStatusChanged();
+    }
+  }
+
+  private pruneStaleDevices(): void {
+    const now = Date.now();
+    let changed = false;
+    for (const [id, dev] of this.devices.entries()) {
+      if (this.activeDevice?.id === id) {
+        continue;
+      }
+      if (now - dev.lastSeenAt > DEVICE_STALE_MS) {
+        this.devices.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.callbacks.onStatusChanged();
     }
   }
 }

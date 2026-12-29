@@ -122,10 +122,9 @@ export function PlayerBar({
 
   const isCastTv =
     activeConnectDevice?.type === 'CHROMECAST' || activeConnectDevice?.type === 'DLNA';
-  const useRemoteSnapshot = isRemoteMode && !isCastTv;
   const lastForwardedUrlRef = useRef<string | null>(null);
 
-  const displayedTrack = useRemoteSnapshot
+  const displayedTrack = isRemoteMode
     ? (remotePlaybackState?.currentTrack ?? currentTrack)
     : currentTrack;
   const localCoverUri = useOfflineStore((s) =>
@@ -135,16 +134,16 @@ export function PlayerBar({
   const isPlayingOfflineFile = Boolean(
     !isRemoteMode && resolvedAudioUrl?.startsWith('sonus-offline://')
   );
-  const displayedIsPlaying = useRemoteSnapshot
+  const displayedIsPlaying = isRemoteMode
     ? Boolean(remotePlaybackState?.isPlaying)
     : isPlaying;
-  const displayedPositionMs = useRemoteSnapshot
+  const displayedPositionMs = isRemoteMode
     ? (remotePlaybackState?.positionMs ?? 0)
     : positionMs;
-  const displayedDurationMs = useRemoteSnapshot
+  const displayedDurationMs = isRemoteMode
     ? (remotePlaybackState?.durationMs || displayedTrack?.durationMs || 0)
     : (durationMs || currentTrack?.durationMs || 0);
-  const displayedVolume = useRemoteSnapshot
+  const displayedVolume = isRemoteMode
     ? (remotePlaybackState?.volume ?? volume)
     : isMuted
       ? 0

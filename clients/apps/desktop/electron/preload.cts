@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('sonusDesktop', {
     stop: () => ipcRenderer.invoke('sonus-cast:stop'),
     onStatusChanged: <T,>(cb: (status: T) => void): Unsubscribe =>
       subscribe('sonus-cast:status-changed', cb),
+    onTrackEnded: (cb: () => void): Unsubscribe =>
+      subscribe('sonus-cast:track-ended', () => cb()),
   },
   offline: {
     downloadFile: (params: unknown) =>

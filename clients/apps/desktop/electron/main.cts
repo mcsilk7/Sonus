@@ -7,9 +7,10 @@ import {
   type ElectronDownloadParams,
 } from './offlineManager.cjs';
 import {
-  LanDeviceAndCastManager,
+  TvCastManager,
   type CastAudioMedia,
-  type NearbyDevice,
+  type CastPlaybackState,
+  type TvCastDevice,
 } from './tvCastManager.cjs';
 
 protocol.registerSchemesAsPrivileged([
@@ -26,7 +27,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
-let castManager: LanDeviceAndCastManager | null = null;
+let castManager: TvCastManager | null = null;
 let offlineManager: OfflineStorageManager | null = null;
 
 function sendToRenderer(channel: string, payload: unknown): void {
@@ -36,16 +37,16 @@ function sendToRenderer(channel: string, payload: unknown): void {
 }
 
 interface CastStatusPayload {
-  devices: NearbyDevice[];
-  activeDevice: NearbyDevice | null;
+  devices: TvCastDevice[];
+  activeDevice: TvCastDevice | null;
+  playback: CastPlaybackState | null;
 }
 
 function buildCastStatus(): CastStatusPayload {
-  const all = castManager ? castManager.getDevices() : [];
-  const tvs = all.filter((d) => d.kind === 'chromecast' || d.kind === 'dlna');
   return {
-    devices: tvs,
-    activeDevice: castManager ? castManager.getActiveCastDevice() : null,
+    devices: castManager ? castManager.getDevices() : [],
+    activeDevice: castManager ? castManager.getActiveDevice() : null,
+    playback: castManager ? castManager.getPlaybackState() : null,
   };
 }
 
@@ -96,16 +97,14 @@ function createWindow(): void {
 }
 
 function setupCastIpc(): void {
-  castManager = new LanDeviceAndCastManager(
-    () => ({
-      deviceName: os.hostname() || 'Sonus Desktop',
-      host: '127.0.0.1',
-      port: 0,
-    }),
-    () => {
+  castManager = new TvCastManager({
+    onStatusChanged: () => {
       broadcastCastStatus();
-    }
-  );
+    },
+    onTrackEnded: () => {
+      sendToRenderer('sonus-cast:track-ended', { endedAt: Date.now() });
+    },
+  });
 
   ipcMain.handle('sonus-cast:get-status', () => buildCastStatus());
 
@@ -231,9 +230,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
-  castManager?.stopDiscovery();
-  castManager?.closeProxyServer();
-  void castManager?.stopCast();
+  castManager?.dispose();
 });
 
 app.on('window-all-closed', () => {
