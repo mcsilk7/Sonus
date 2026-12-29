@@ -24,6 +24,7 @@ import { useSonusConnectReceiver } from './hooks/useSonusConnectReceiver';
 import {
   apiClient,
   offlineStore,
+  probeDesktopConnectivity,
   useAuthStore,
   useOfflineStore,
   usePlayerStore,
@@ -298,6 +299,24 @@ export function App() {
                     onClick={() => setActiveView({ type: 'downloads' })}
                   >
                     Pobrane
+                  </button>
+                )}
+                {!isOnline && (
+                  <button
+                    type="button"
+                    className="connect-disconnect-btn"
+                    onClick={() => {
+                      void probeDesktopConnectivity().then((ok) => {
+                        if (ok) {
+                          showToast('Połączono z serwerem Sonus');
+                          void bootstrap();
+                        } else {
+                          showToast('Nie udało się połączyć z serwerem — sprawdź sieć');
+                        }
+                      });
+                    }}
+                  >
+                    Połącz ponownie
                   </button>
                 )}
                 {manualOfflineMode && isOnline && (

@@ -107,13 +107,14 @@ export const mobileApiClient = new SonusApiClient({
   },
 });
 
-async function pingBackend(apiBaseUrl: string, timeoutMs = 2500): Promise<boolean> {
+async function pingBackendOnce(apiBaseUrl: string, timeoutMs: number): Promise<boolean> {
   const healthUrl = apiBaseUrl.replace(/\/api\/v1\/?$/, '') + '/actuator/health';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(healthUrl, {
       method: 'GET',
+      cache: 'no-store',
       signal: controller.signal,
     });
     return res.status >= 200 && res.status < 500;
@@ -122,6 +123,18 @@ async function pingBackend(apiBaseUrl: string, timeoutMs = 2500): Promise<boolea
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function pingBackend(apiBaseUrl: string, timeoutMs = 6500, retries = 1): Promise<boolean> {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    if (await pingBackendOnce(apiBaseUrl, timeoutMs)) {
+      return true;
+    }
+    if (attempt < retries) {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    }
+  }
+  return false;
 }
 
 async function getCandidateApiUrls(): Promise<string[]> {
@@ -133,56 +146,93 @@ async function getCandidateApiUrls(): Promise<string[]> {
     }
   };
 
-  pushUnique(mobileApiClient.getBaseUrl());
-  pushUnique(process.env.EXPO_PUBLIC_API_BASE_URL);
-  pushUnique(detectMetroHostBaseUrl());
+  const current = mobileApiClient.getBaseUrl();
+  const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
+  const isProdHttps =
+    current.startsWith('https://') || Boolean(envUrl && envUrl.startsWith('https://'));
+
+  pushUnique(current);
+  pushUnique(envUrl);
+  if (!isProdHttps) {
+    pushUnique(detectMetroHostBaseUrl());
+  }
   try {
     const saved = await AsyncStorage.getItem(API_URL_STORAGE_KEY);
     pushUnique(saved);
   } catch {
     // Ignore AsyncStorage read errors
   }
-  pushUnique('http://localhost:8080/api/v1');
-  if (Platform.OS === 'android') {
-    pushUnique('http://10.0.2.2:8080/api/v1');
+  if (!isProdHttps) {
+    pushUnique('http://localhost:8080/api/v1');
+    if (Platform.OS === 'android') {
+      pushUnique('http://10.0.2.2:8080/api/v1');
+    }
   }
   return candidates;
 }
 
-export async function probeMobileConnectivity(): Promise<boolean> {
-  const current = mobileApiClient.getBaseUrl();
-  if (await pingBackend(current)) {
-    if (!mobileOfflineStore.getState().isOnline) {
-      mobileOfflineStore.getState().setOnline(true);
-    }
-    return true;
+let inFlightMobileProbe: Promise<boolean> | null = null;
+let consecutiveMobileFailures = 0;
+
+export async function probeMobileConnectivity(force = false): Promise<boolean> {
+  if (inFlightMobileProbe) {
+    return inFlightMobileProbe;
   }
 
-  const candidates = await getCandidateApiUrls();
-  for (const url of candidates) {
-    if (url === current) {
-      continue;
-    }
-    if (await pingBackend(url, 2000)) {
-      mobileApiClient.setBaseUrl(url);
+  inFlightMobileProbe = (async () => {
+    const current = mobileApiClient.getBaseUrl();
+    if (await pingBackend(current, 6500, 1)) {
+      consecutiveMobileFailures = 0;
       if (!mobileOfflineStore.getState().isOnline) {
         mobileOfflineStore.getState().setOnline(true);
       }
       return true;
     }
-  }
 
-  if (mobileOfflineStore.getState().isOnline) {
-    mobileOfflineStore.getState().setOnline(false);
-  }
-  return false;
+    const candidates = await getCandidateApiUrls();
+    for (const url of candidates) {
+      if (url === current) {
+        continue;
+      }
+      if (await pingBackend(url, 5000, 0)) {
+        consecutiveMobileFailures = 0;
+        mobileApiClient.setBaseUrl(url);
+        void AsyncStorage.setItem(API_URL_STORAGE_KEY, url).catch(() => {});
+        if (!mobileOfflineStore.getState().isOnline) {
+          mobileOfflineStore.getState().setOnline(true);
+        }
+        return true;
+      }
+    }
+
+    consecutiveMobileFailures += 1;
+    // Require 2 consecutive failed probes (unless forced or already offline) to ignore transient Wi-Fi handoffs
+    if ((force || consecutiveMobileFailures >= 2) && mobileOfflineStore.getState().isOnline) {
+      mobileOfflineStore.getState().setOnline(false);
+    }
+    return false;
+  })().finally(() => {
+    inFlightMobileProbe = null;
+  });
+
+  return inFlightMobileProbe;
 }
 
 export async function initializeMobileApiUrl(): Promise<boolean> {
+  const configuredEnvUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
   try {
     const saved = await AsyncStorage.getItem(API_URL_STORAGE_KEY);
-    if (saved && saved.trim().startsWith('http')) {
-      mobileApiClient.setBaseUrl(saved.trim());
+    const trimmedSaved = saved?.trim();
+    const isSavedLocalDev =
+      Boolean(trimmedSaved) &&
+      /^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.|10\.)/i.test(trimmedSaved!);
+    const isEnvPublicHttps = Boolean(configuredEnvUrl && configuredEnvUrl.startsWith('https://'));
+
+    if (trimmedSaved && trimmedSaved.startsWith('http') && !(isSavedLocalDev && isEnvPublicHttps)) {
+      mobileApiClient.setBaseUrl(trimmedSaved);
+    } else if (isEnvPublicHttps && configuredEnvUrl) {
+      mobileApiClient.setBaseUrl(configuredEnvUrl);
+      await AsyncStorage.setItem(API_URL_STORAGE_KEY, configuredEnvUrl);
     }
   } catch {
     // Ignore AsyncStorage read errors
@@ -259,11 +309,14 @@ export function startMobileNetworkListener(): () => void {
         isConnected: boolean | null;
         isInternetReachable: boolean | null;
       }) => {
-        const online = Boolean(state.isConnected && state.isInternetReachable !== false);
-        if (online) {
-          void probeMobileConnectivity();
-        } else {
+        // Only go offline immediately when the OS explicitly reports no network interface at all.
+        // On Wi-Fi, isInternetReachable frequently reports false/null due to Google 204 probe quirks
+        // even when our Sonus server is reachable — always verify against /actuator/health instead.
+        if (state.isConnected === false) {
+          consecutiveMobileFailures = 2;
           mobileOfflineStore.getState().setOnline(false);
+        } else {
+          void probeMobileConnectivity();
         }
       };
 

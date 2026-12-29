@@ -116,13 +116,81 @@ export const playerStore = createPlayerStore(apiClient, {
   },
 });
 
+let inFlightDesktopProbe: Promise<boolean> | null = null;
+let consecutiveDesktopFailures = 0;
+
+async function pingDesktopBackendOnce(timeoutMs: number): Promise<boolean> {
+  const healthUrl = apiClient.getBaseUrl().replace(/\/api\/v1\/?$/, '') + '/actuator/health';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(healthUrl, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    return res.status >= 200 && res.status < 500;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function probeDesktopConnectivity(force = false): Promise<boolean> {
+  if (inFlightDesktopProbe) {
+    return inFlightDesktopProbe;
+  }
+
+  inFlightDesktopProbe = (async () => {
+    for (let attempt = 0; attempt <= 1; attempt += 1) {
+      if (await pingDesktopBackendOnce(6500)) {
+        consecutiveDesktopFailures = 0;
+        if (!offlineStore.getState().isOnline) {
+          offlineStore.getState().setOnline(true);
+        }
+        return true;
+      }
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+      }
+    }
+
+    consecutiveDesktopFailures += 1;
+    if ((force || consecutiveDesktopFailures >= 2) && offlineStore.getState().isOnline) {
+      offlineStore.getState().setOnline(false);
+    }
+    return false;
+  })().finally(() => {
+    inFlightDesktopProbe = null;
+  });
+
+  return inFlightDesktopProbe;
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
-    offlineStore.getState().setOnline(true);
+    void probeDesktopConnectivity();
   });
   window.addEventListener('offline', () => {
-    offlineStore.getState().setOnline(false);
+    // Verify against actual backend before marking offline (Wi-Fi transitions can fire spurious offline events)
+    void probeDesktopConnectivity(true);
   });
+  window.addEventListener('focus', () => {
+    if (!offlineStore.getState().isOnline) {
+      void probeDesktopConnectivity();
+    }
+  });
+
+  // Periodic recovery probe so Desktop never stays permanently stuck in Offline Mode on Wi-Fi
+  const scheduleDesktopProbe = () => {
+    const isCurrentlyOnline = offlineStore.getState().isOnline;
+    const delayMs = isCurrentlyOnline ? 45000 : 5000;
+    window.setTimeout(() => {
+      void probeDesktopConnectivity().finally(scheduleDesktopProbe);
+    }, delayMs);
+  };
+  void probeDesktopConnectivity().finally(scheduleDesktopProbe);
 }
 
 export function useAuthStore<T>(selector: (state: AuthState) => T): T {
