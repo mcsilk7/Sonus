@@ -546,7 +546,11 @@ export async function playTrackSmart(
     });
     return;
   }
-  await mobilePlayerStore.getState().playTrack(track, queue, startIndex);
+  if (queue && queue.length > 0 && typeof startIndex === 'number' && startIndex >= 0) {
+    await mobilePlayerStore.getState().playQueue(queue, startIndex);
+    return;
+  }
+  await mobilePlayerStore.getState().playTrack(track, queue);
 }
 
 /**

@@ -197,7 +197,7 @@ export function useSonusConnect(
             if (positionMs > 0) {
               scheduleSeekAfterTrackLoad(track.id, positionMs);
             }
-            await store.playTrack(track, targetQueue, idx);
+            await store.playQueue(targetQueue, idx);
             if (!shouldPlay) {
               store.setIsPlaying(false);
             }
@@ -220,14 +220,14 @@ export function useSonusConnect(
             if (positionMs > 0) {
               scheduleSeekAfterTrackLoad(track.id, positionMs);
             }
-            await store.playTrack(track, targetQueue, idx);
+            await store.playQueue(targetQueue, idx);
           } else if (trackId) {
             const fetched = await apiClient.getTrack(trackId).catch(() => null);
             if (fetched) {
               if (positionMs > 0) {
                 scheduleSeekAfterTrackLoad(fetched.id, positionMs);
               }
-              await store.playTrack(fetched, [fetched], 0);
+              await store.playTrack(fetched, [fetched]);
             }
           }
           clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(true));
@@ -460,7 +460,7 @@ export function useSonusConnect(
       if (remoteState.positionMs > 0) {
         scheduleSeekAfterTrackLoad(remoteState.currentTrack.id, remoteState.positionMs);
       }
-      await playerStore.getState().playTrack(remoteState.currentTrack, targetQueue, idx);
+      await playerStore.getState().playQueue(targetQueue, idx);
       if (!remoteState.isPlaying) {
         playerStore.getState().setIsPlaying(false);
       }

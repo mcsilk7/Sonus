@@ -114,7 +114,7 @@ async function pingBackendOnce(apiBaseUrl: string, timeoutMs: number): Promise<b
   try {
     const res = await fetch(healthUrl, {
       method: 'GET',
-      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache' },
       signal: controller.signal,
     });
     return res.status >= 200 && res.status < 500;

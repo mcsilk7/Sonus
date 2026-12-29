@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import Svg, { Line, Rect } from 'react-native-svg';
 import type { ConnectDevice } from '@sonus/shared';
 import {
   mobileConnectStore,
@@ -24,40 +23,38 @@ interface DevicesModalProps {
 function DeviceOutlineIcon({ type }: { type: ConnectDevice['type'] }): React.JSX.Element {
   if (type === 'SONUS_MOBILE') {
     return (
-      <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
-        <Rect
-          x={7}
-          y={3}
-          width={10}
-          height={18}
-          rx={2.2}
-          stroke="#F4F3F8"
-          strokeWidth={1.75}
-        />
-      </Svg>
+      <View
+        style={{
+          width: 12,
+          height: 20,
+          borderRadius: 2.5,
+          borderWidth: 1.7,
+          borderColor: '#F4F3F8',
+        }}
+      />
     );
   }
   return (
-    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-      <Rect
-        x={3}
-        y={4.5}
-        width={18}
-        height={12}
-        rx={2}
-        stroke="#F4F3F8"
-        strokeWidth={1.75}
+    <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+      <View
+        style={{
+          width: 21,
+          height: 14,
+          borderRadius: 2.5,
+          borderWidth: 1.7,
+          borderColor: '#F4F3F8',
+        }}
       />
-      <Line
-        x1={9}
-        y1={20}
-        x2={15}
-        y2={20}
-        stroke="#F4F3F8"
-        strokeWidth={1.75}
-        strokeLinecap="round"
+      <View
+        style={{
+          width: 9,
+          height: 1.8,
+          borderRadius: 1,
+          backgroundColor: '#F4F3F8',
+          marginTop: 2.5,
+        }}
       />
-    </Svg>
+    </View>
   );
 }
 

@@ -1479,7 +1479,7 @@ export function App(): React.JSX.Element {
             {connectNotice}
           </Text>
           <TouchableOpacity
-            onPress={() => mobileConnectStore.getState().clearMessages()}
+            onPress={() => mobileConnectStore.getState().setNotice(null)}
           >
             <Text style={styles.noticeDismiss}>OK</Text>
           </TouchableOpacity>
