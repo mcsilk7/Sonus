@@ -213,6 +213,7 @@ jobs:
       - name: Build Android Release APK (arm64-v8a)
         working-directory: clients/apps/mobile/android
         env:
+          NODE_ENV: production
           EXPO_PUBLIC_API_BASE_URL: ${{ env.SONUS_API_URL }}
         run: |
           chmod +x gradlew
@@ -271,6 +272,7 @@ jobs:
       - name: Build unsigned iOS .app & package .ipa
         working-directory: clients/apps/mobile/ios
         env:
+          NODE_ENV: production
           EXPO_PUBLIC_API_BASE_URL: ${{ env.SONUS_API_URL }}
           RCT_NEW_ARCH_ENABLED: "0"
         run: |

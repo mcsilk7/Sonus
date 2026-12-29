@@ -61,6 +61,22 @@ function withSonusDlna(config) {
       /castFrameworkVersion\s*=\s*["']\+["']/g,
       'castFrameworkVersion = "21.5.0"'
     );
+    if (!contents.includes('sonus-pinned-androidx-cast-versions')) {
+      const resolutionBlock = `
+// sonus-pinned-androidx-cast-versions (compatible with compileSdk 35 / AGP 8.6)
+allprojects {
+    configurations.all {
+        resolutionStrategy {
+            force "com.google.android.gms:play-services-cast-framework:21.5.0"
+            force "androidx.mediarouter:mediarouter:1.7.0"
+            force "androidx.core:core:1.15.0"
+            force "androidx.core:core-ktx:1.15.0"
+        }
+    }
+}
+`;
+      contents = `${contents.trimEnd()}\n${resolutionBlock}`;
+    }
     modConfig.modResults.contents = contents;
     return modConfig;
   });
