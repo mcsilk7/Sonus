@@ -8,6 +8,11 @@ on:
         required: true
         default: "https://dziadek-server.tailf7e0c6.ts.net/api/v1"
         type: string
+      release_tag:
+        description: "Optional GitHub Release tag (e.g. v1.0.1) — leave empty to only upload Artifacts"
+        required: false
+        default: ""
+        type: string
       build_desktop_linux:
         description: "Build Desktop Linux (AppImage + .deb)"
         type: boolean
@@ -301,8 +306,13 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    name: Attach binaries to GitHub Release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Publish GitHub Release
+    if: >-
+      always() &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+       (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
     needs: [desktop-linux, desktop-windows, desktop-macos, mobile-android, mobile-ios]
     runs-on: ubuntu-latest
     steps:
@@ -318,5 +328,20 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
+          name: Sonus ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
           files: release-assets/*
           generate_release_notes: true
+          body: |
+            <p align="center">
+              <img src="https://github.com/mcsilk7/Sonus/blob/main/docs/assets/banner.png?raw=true" alt="Sonus" width="100%" />
+            </p>
+
+            Automatyczne wydanie **Sonus** dla Windows, Linux, macOS, Android oraz iOS.
+
+            ### Pobieranie
+            - **Windows (x64):** `Sonus Setup *.exe` (instalator) lub `Sonus *.exe` (portable)
+            - **Linux (x64):** `Sonus-*.AppImage` lub `sonus_*_amd64.deb`
+            - **macOS (Apple Silicon / Intel):** `Sonus-*-arm64.dmg` / `Sonus-*.dmg` *(po instalacji uruchom raz: `xattr -cr /Applications/Sonus.app`)*
+            - **Android (arm64):** `Sonus-android.apk`
+            - **iOS (iPhone):** `Sonus-ios-unsigned.ipa` *(instalacja przez SideStore / AltStore / Sideloadly)*
