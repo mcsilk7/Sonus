@@ -9,7 +9,7 @@ import {
 import {
   LanDeviceAndCastManager,
   type CastAudioMedia,
-  type NearbyLanDevice,
+  type NearbyDevice,
 } from './tvCastManager.cjs';
 
 protocol.registerSchemesAsPrivileged([
@@ -36,8 +36,8 @@ function sendToRenderer(channel: string, payload: unknown): void {
 }
 
 interface CastStatusPayload {
-  devices: NearbyLanDevice[];
-  activeDevice: NearbyLanDevice | null;
+  devices: NearbyDevice[];
+  activeDevice: NearbyDevice | null;
 }
 
 function buildCastStatus(): CastStatusPayload {

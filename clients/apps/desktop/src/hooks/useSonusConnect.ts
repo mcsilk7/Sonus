@@ -195,7 +195,7 @@ export function useSonusConnect(
                 : currentIndex
             );
             if (positionMs > 0) {
-              scheduleSeekAfterTrackLoad(track.id, positionMs);
+              scheduleSeekAfterTrackLoad(positionMs);
             }
             await store.playQueue(targetQueue, idx);
             if (!shouldPlay) {
@@ -218,14 +218,14 @@ export function useSonusConnect(
             const targetQueue = queue && queue.length > 0 ? queue : [track];
             const idx = Math.max(0, targetQueue.findIndex((t) => t.id === track.id));
             if (positionMs > 0) {
-              scheduleSeekAfterTrackLoad(track.id, positionMs);
+              scheduleSeekAfterTrackLoad(positionMs);
             }
             await store.playQueue(targetQueue, idx);
           } else if (trackId) {
             const fetched = await apiClient.getTrack(trackId).catch(() => null);
             if (fetched) {
               if (positionMs > 0) {
-                scheduleSeekAfterTrackLoad(fetched.id, positionMs);
+                scheduleSeekAfterTrackLoad(positionMs);
               }
               await store.playTrack(fetched, [fetched]);
             }
@@ -458,7 +458,7 @@ export function useSonusConnect(
         targetQueue.findIndex((t) => t.id === remoteState.currentTrack!.id)
       );
       if (remoteState.positionMs > 0) {
-        scheduleSeekAfterTrackLoad(remoteState.currentTrack.id, remoteState.positionMs);
+        scheduleSeekAfterTrackLoad(remoteState.positionMs);
       }
       await playerStore.getState().playQueue(targetQueue, idx);
       if (!remoteState.isPlaying) {
