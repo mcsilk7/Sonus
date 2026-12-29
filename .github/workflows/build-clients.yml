@@ -1,0 +1,322 @@
+name: Build Sonus Clients (Desktop + Mobile)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "Production Sonus API Base URL (e.g. https://dziadek-server.tailf7e0c6.ts.net/api/v1)"
+        required: true
+        default: "https://dziadek-server.tailf7e0c6.ts.net/api/v1"
+        type: string
+      build_desktop_linux:
+        description: "Build Desktop Linux (AppImage + .deb)"
+        type: boolean
+        default: true
+      build_desktop_windows:
+        description: "Build Desktop Windows (NSIS + Portable .exe)"
+        type: boolean
+        default: true
+      build_desktop_macos:
+        description: "Build Desktop macOS (Apple Silicon + Intel .dmg)"
+        type: boolean
+        default: true
+      build_mobile_android:
+        description: "Build Mobile Android (Release APK)"
+        type: boolean
+        default: true
+      build_mobile_ios:
+        description: "Build Mobile iOS (Unsigned .ipa for SideStore / Sideloadly)"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  SONUS_API_URL: ${{ inputs.api_base_url || vars.SONUS_API_BASE_URL || 'https://dziadek-server.tailf7e0c6.ts.net/api/v1' }}
+
+jobs:
+  desktop-linux:
+    name: Desktop Linux (AppImage + deb)
+    if: github.event_name == 'push' || inputs.build_desktop_linux
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: clients/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @sonus/shared
+        run: pnpm --filter @sonus/shared build
+
+      - name: Build Linux AppImage & deb
+        env:
+          VITE_API_BASE_URL: ${{ env.SONUS_API_URL }}
+        run: pnpm --filter @sonus/desktop dist:linux
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux
+          path: |
+            clients/apps/desktop/release/*.AppImage
+            clients/apps/desktop/release/*.deb
+          if-no-files-found: error
+
+  desktop-windows:
+    name: Desktop Windows (NSIS + Portable)
+    if: github.event_name == 'push' || inputs.build_desktop_windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: clients
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: clients/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @sonus/shared
+        run: pnpm --filter @sonus/shared build
+
+      - name: Build Windows NSIS & Portable .exe
+        env:
+          VITE_API_BASE_URL: ${{ env.SONUS_API_URL }}
+        run: pnpm --filter @sonus/desktop dist:win
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: clients/apps/desktop/release/*.exe
+          if-no-files-found: error
+
+  desktop-macos:
+    name: Desktop macOS (DMG arm64 + x64)
+    if: github.event_name == 'push' || inputs.build_desktop_macos
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: clients
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: clients/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @sonus/shared
+        run: pnpm --filter @sonus/shared build
+
+      - name: Build macOS DMG (Apple Silicon + Intel)
+        env:
+          VITE_API_BASE_URL: ${{ env.SONUS_API_URL }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm --filter @sonus/desktop dist:mac
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: clients/apps/desktop/release/*.dmg
+          if-no-files-found: error
+
+  mobile-android:
+    name: Mobile Android (Release APK)
+    if: github.event_name == 'push' || inputs.build_mobile_android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: clients/pnpm-lock.yaml
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies & build @sonus/shared
+        working-directory: clients
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @sonus/shared build
+
+      - name: Write mobile .env.production
+        working-directory: clients/apps/mobile
+        run: echo "EXPO_PUBLIC_API_BASE_URL=${SONUS_API_URL}" > .env.production
+
+      - name: Expo prebuild (Android)
+        working-directory: clients/apps/mobile
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build Android Release APK (arm64-v8a)
+        working-directory: clients/apps/mobile/android
+        env:
+          EXPO_PUBLIC_API_BASE_URL: ${{ env.SONUS_API_URL }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Sonus-android.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-android
+          path: clients/apps/mobile/android/app/build/outputs/apk/release/Sonus-android.apk
+          if-no-files-found: error
+
+  mobile-ios:
+    name: Mobile iOS (Unsigned IPA)
+    if: github.event_name == 'push' || inputs.build_mobile_ios
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: clients/pnpm-lock.yaml
+
+      - name: Install dependencies & build @sonus/shared
+        working-directory: clients
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @sonus/shared build
+
+      - name: Write mobile .env.production
+        working-directory: clients/apps/mobile
+        run: echo "EXPO_PUBLIC_API_BASE_URL=${SONUS_API_URL}" > .env.production
+
+      - name: Expo prebuild (iOS)
+        working-directory: clients/apps/mobile
+        env:
+          RCT_NEW_ARCH_ENABLED: "0"
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods
+        working-directory: clients/apps/mobile/ios
+        env:
+          RCT_NEW_ARCH_ENABLED: "0"
+        run: pod install --repo-update
+
+      - name: Build unsigned iOS .app & package .ipa
+        working-directory: clients/apps/mobile/ios
+        env:
+          EXPO_PUBLIC_API_BASE_URL: ${{ env.SONUS_API_URL }}
+          RCT_NEW_ARCH_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          echo "Building workspace=${WORKSPACE} scheme=${SCHEME}"
+
+          xcodebuild \
+            -workspace "${WORKSPACE}" \
+            -scheme "${SCHEME}" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          test -n "${APP_PATH}"
+          mkdir -p out/Payload
+          cp -R "${APP_PATH}" out/Payload/
+          (cd out && zip -r -q Sonus-ios-unsigned.ipa Payload)
+          ls -lh out/Sonus-ios-unsigned.ipa
+
+      - name: Upload iOS unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-ios
+          path: clients/apps/mobile/ios/out/Sonus-ios-unsigned.ipa
+          if-no-files-found: error
+
+  publish-release:
+    name: Attach binaries to GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop-linux, desktop-windows, desktop-macos, mobile-android, mobile-ios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

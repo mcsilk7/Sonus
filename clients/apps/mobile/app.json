@@ -32,7 +32,9 @@
     "ios": {
       "bundleIdentifier": "com.sonus.mobile",
       "infoPlist": {
-        "UIBackgroundModes": ["audio"]
+        "UIBackgroundModes": ["audio"],
+        "NSLocalNetworkUsageDescription": "Sonus wykorzystuje sieć lokalną Wi-Fi do wykrywania urządzeń Sonus Connect i zdalnego sterowania odtwarzaniem.",
+        "NSBonjourServices": ["_sonus._tcp"]
       }
     },
     "plugins": [

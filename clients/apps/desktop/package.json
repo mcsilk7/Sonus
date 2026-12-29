@@ -14,6 +14,7 @@
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json && vite build",
     "dist:linux": "pnpm build && electron-builder --linux",
     "dist:win": "pnpm build && electron-builder --win",
+    "dist:mac": "pnpm build && electron-builder --mac",
     "dist:all": "pnpm build && electron-builder --linux --win",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json --noEmit",
     "clean": "rm -rf dist dist-electron release"
