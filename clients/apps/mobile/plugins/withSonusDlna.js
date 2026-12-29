@@ -1,10 +1,18 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { withDangerousMod, withMainApplication } = require('@expo/config-plugins');
+const {
+  withAppBuildGradle,
+  withDangerousMod,
+  withMainApplication,
+  withProjectBuildGradle,
+} = require('@expo/config-plugins');
 
 /**
- * Expo Config Plugin that copies `SonusDlnaModule.kt` and `SonusDlnaPackage.kt`
- * into the generated Android project and registers `SonusDlnaPackage` in `MainApplication.kt`.
+ * Expo Config Plugin that:
+ * 1. Copies `SonusDlnaModule.kt` and `SonusDlnaPackage.kt` into the Android project
+ *    and registers `SonusDlnaPackage` in `MainApplication.kt`.
+ * 2. Fixes the `react-native-google-cast` Expo 52 Gradle issue where `safeExtGet(...)`
+ *    is referenced in `app/build.gradle` without being defined, and pins a stable Cast SDK version.
  */
 function withSonusDlna(config) {
   config = withDangerousMod(config, [
@@ -44,6 +52,26 @@ function withSonusDlna(config) {
       );
       modConfig.modResults.contents = contents;
     }
+    return modConfig;
+  });
+
+  config = withProjectBuildGradle(config, (modConfig) => {
+    let contents = modConfig.modResults.contents;
+    contents = contents.replace(
+      /castFrameworkVersion\s*=\s*["']\+["']/g,
+      'castFrameworkVersion = "21.5.0"'
+    );
+    modConfig.modResults.contents = contents;
+    return modConfig;
+  });
+
+  config = withAppBuildGradle(config, (modConfig) => {
+    let contents = modConfig.modResults.contents;
+    contents = contents.replace(
+      /\$\{safeExtGet\(['"]castFrameworkVersion['"],\s*['"][^'"]*['"]\)\}/g,
+      "${rootProject.ext.has('castFrameworkVersion') ? rootProject.ext.castFrameworkVersion : '21.5.0'}"
+    );
+    modConfig.modResults.contents = contents;
     return modConfig;
   });
 
