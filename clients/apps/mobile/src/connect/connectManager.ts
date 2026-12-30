@@ -37,6 +37,9 @@ export function useMobileConnectStore<T>(selector: (state: ConnectState) => T): 
 }
 
 let stompClient: StompConnectClient | null = null;
+let connectGeneration = 0;
+let lastStartedUserId: string | null = null;
+let lastStartedUsername: string | undefined;
 let selfDeviceId: string | null = null;
 let selfDeviceName = Platform.OS === 'ios' ? 'Sonus iPhone' : 'Sonus Android';
 let appStateSub: NativeEventSubscription | null = null;
@@ -519,9 +522,16 @@ async function handleIncomingCommand(cmd: ConnectCommandMessage): Promise<void> 
 }
 
 export async function startSonusConnect(userId: string, username?: string): Promise<void> {
-  stopSonusConnect();
+  const myGen = ++connectGeneration;
+  lastStartedUserId = userId;
+  lastStartedUsername = username;
+  teardownConnectResources();
 
   const deviceId = await getOrCreateDeviceId();
+  if (myGen !== connectGeneration) {
+    return;
+  }
+
   selfDeviceName = username
     ? `Telefon (${username})`
     : Platform.OS === 'ios'
@@ -531,22 +541,37 @@ export async function startSonusConnect(userId: string, username?: string): Prom
   mobileConnectStore.getState().setSelfIdentity(deviceId, selfDeviceName, 'SONUS_MOBILE');
 
   const trustedDeviceIds = await loadTrustedDeviceIds();
+  if (myGen !== connectGeneration) {
+    return;
+  }
 
   // 1. Spring WebSocket (STOMP) for Sonus <-> Sonus
   const client = new StompConnectClient(mobileApiClient, {
     onStatusChange: (status) => {
+      if (myGen !== connectGeneration) {
+        return;
+      }
       mobileConnectStore.getState().setConnectionStatus(status);
     },
     onDevicesSnapshot: (snapshot) => {
+      if (myGen !== connectGeneration) {
+        return;
+      }
       if (snapshot.trustedDeviceIds?.length) {
         void saveTrustedDeviceIds(snapshot.trustedDeviceIds);
       }
       mobileConnectStore.getState().applySessionSnapshot(snapshot);
     },
     onCommand: (cmd) => {
+      if (myGen !== connectGeneration) {
+        return;
+      }
       void handleIncomingCommand(cmd);
     },
     onPlaybackState: (state) => {
+      if (myGen !== connectGeneration) {
+        return;
+      }
       mobileConnectStore.getState().applyRemotePlaybackState(state);
     },
   });
@@ -653,7 +678,7 @@ export async function startSonusConnect(userId: string, username?: string): Prom
   void userId;
 }
 
-export function stopSonusConnect(): void {
+function teardownConnectResources(): void {
   if (appStateSub) {
     appStateSub.remove();
     appStateSub = null;
@@ -674,11 +699,34 @@ export function stopSonusConnect(): void {
   dlnaDevices = [];
   stompClient?.stop();
   stompClient = null;
+}
+
+export function stopSonusConnect(): void {
+  connectGeneration += 1;
+  lastStartedUserId = null;
+  lastStartedUsername = undefined;
+  teardownConnectResources();
   mobileConnectStore.getState().reset();
 }
 
+export async function fetchConnectDevicesSnapshot(): Promise<void> {
+  try {
+    const snapshot = await mobileApiClient.getConnectDevices();
+    if (snapshot && Array.isArray(snapshot.devices)) {
+      mobileConnectStore.getState().applySessionSnapshot(snapshot);
+    }
+  } catch {
+    // Ignore transient network errors
+  }
+}
+
 export function refreshAllDevices(): void {
-  stompClient?.refreshDevicesSnapshot();
+  if (stompClient) {
+    stompClient.refreshDevicesSnapshot();
+  } else if (lastStartedUserId) {
+    void startSonusConnect(lastStartedUserId, lastStartedUsername);
+  }
+  void fetchConnectDevicesSnapshot();
   mobileGoogleCastBridge.refreshDiscovery();
   void mobileDlnaController.scanOnce();
   if (mobileMdnsScanner.isNativeAvailable()) {

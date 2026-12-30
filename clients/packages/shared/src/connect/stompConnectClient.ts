@@ -354,6 +354,7 @@ export class StompConnectClient {
       this.sendStompJson('/app/connect/heartbeat', {
         deviceId: this.identity.deviceId,
       });
+      void this.fetchDevicesRestFallback();
     } catch {
       // Socket close handler will schedule reconnect
     }
@@ -477,11 +478,12 @@ export class StompConnectClient {
       case 'MESSAGE': {
         const destination = frame.headers['destination'] ?? '';
         const subscription = frame.headers['subscription'] ?? '';
-        if (!frame.body) {
+        const cleanBody = frame.body.replace(/\0+$/g, '').trim();
+        if (!cleanBody) {
           return;
         }
         try {
-          const parsed = JSON.parse(frame.body) as unknown;
+          const parsed = JSON.parse(cleanBody) as unknown;
           if (
             subscription === this.subIds.devices ||
             destination.includes('/queue/connect/devices')

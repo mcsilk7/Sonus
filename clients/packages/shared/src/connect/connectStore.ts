@@ -93,8 +93,9 @@ export function createConnectStore(): StoreApi<ConnectState> {
 
     applySessionSnapshot: (snapshot) =>
       set((state) => {
-        const mapped = snapshot.devices.map((d) => ({
+        const mapped = (snapshot.devices ?? []).map((d) => ({
           ...d,
+          isOnline: d.isOnline !== false,
           isCurrentDevice: d.deviceId === state.selfDeviceId,
         }));
 
@@ -250,9 +251,10 @@ export function createConnectStore(): StoreApi<ConnectState> {
         : null;
 
       const otherSonus = s.sonusDevices
-        .filter((d) => d.deviceId !== s.selfDeviceId && d.isOnline)
+        .filter((d) => d.deviceId !== s.selfDeviceId && d.isOnline !== false)
         .map((d) => ({
           ...d,
+          isOnline: true,
           isCurrentDevice: false,
           isActive: effectiveActiveId === d.deviceId,
         }));

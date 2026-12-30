@@ -288,16 +288,19 @@ export function App(): React.JSX.Element {
     }
   }, [localIsPlaying]);
 
+  const userId = user?.id ?? null;
+  const username = user?.username;
+
   useEffect(() => {
-    if (isAuthenticated && user && !isEffectiveOffline) {
-      void startSonusConnect(user.id, user.username);
+    if (isAuthenticated && userId && !isEffectiveOffline) {
+      void startSonusConnect(userId, username);
       return () => {
         stopSonusConnect();
       };
     }
     stopSonusConnect();
     return undefined;
-  }, [isAuthenticated, isEffectiveOffline, user]);
+  }, [isAuthenticated, isEffectiveOffline, userId, username]);
 
   const handleLogout = useCallback(() => {
     stopSonusConnect();

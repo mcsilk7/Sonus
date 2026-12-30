@@ -66,9 +66,16 @@ export function DevicesModal({ visible, onClose }: DevicesModalProps): React.JSX
   const selfDeviceId = useMobileConnectStore((s) => s.selfDeviceId);
 
   useEffect(() => {
-    if (visible) {
-      refreshAllDevices();
+    if (!visible) {
+      return;
     }
+    refreshAllDevices();
+    const timer = setInterval(() => {
+      refreshAllDevices();
+    }, 3000);
+    return () => {
+      clearInterval(timer);
+    };
   }, [visible]);
 
   const devices = useMemo(
