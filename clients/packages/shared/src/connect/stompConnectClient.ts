@@ -34,7 +34,74 @@ const HEARTBEAT_INTERVAL_MS = 15_000;
 const BASE_RECONNECT_MS = 1_500;
 const MAX_RECONNECT_MS = 15_000;
 
-function encodeStompFrame(
+function isReactNativeRuntime(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    typeof (navigator as { product?: string }).product === 'string' &&
+    (navigator as { product?: string }).product === 'ReactNative'
+  );
+}
+
+/**
+ * Pure JS UTF-8 encoder (no dependency on global TextEncoder, safe in Hermes/Android/iOS).
+ */
+function utf8Encode(input: string): Uint8Array {
+  const bytes: number[] = [];
+  for (let i = 0; i < input.length; i += 1) {
+    let code = input.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < input.length) {
+      const next = input.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        code = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+        i += 1;
+      }
+    }
+    if (code <= 0x7f) {
+      bytes.push(code);
+    } else if (code <= 0x7ff) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code <= 0xffff) {
+      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    } else {
+      bytes.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f)
+      );
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
+function utf8Decode(bytes: Uint8Array): string {
+  let out = '';
+  let i = 0;
+  while (i < bytes.length) {
+    const b0 = bytes[i++];
+    if (b0 < 0x80) {
+      out += String.fromCharCode(b0);
+    } else if ((b0 & 0xe0) === 0xc0 && i < bytes.length) {
+      const b1 = bytes[i++];
+      out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
+    } else if ((b0 & 0xf0) === 0xe0 && i + 1 < bytes.length) {
+      const b1 = bytes[i++];
+      const b2 = bytes[i++];
+      out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+    } else if ((b0 & 0xf8) === 0xf0 && i + 2 < bytes.length) {
+      const b1 = bytes[i++];
+      const b2 = bytes[i++];
+      const b3 = bytes[i++];
+      const cp =
+        (((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) -
+        0x10000;
+      out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    }
+  }
+  return out;
+}
+
+function encodeStompFrameString(
   command: string,
   headers: Record<string, string> = {},
   body = ''
@@ -44,6 +111,49 @@ function encodeStompFrame(
     lines.push(`${k}:${v}`);
   }
   return `${lines.join('\n')}\n\n${body}\0`;
+}
+
+/**
+ * Encodes a STOMP 1.2 frame as raw UTF-8 bytes terminated by a true 0x00 NUL byte.
+ * Required on React Native Android where WebSocket text frames containing '\0' are mangled
+ * into invalid Modified UTF-8 (0xC0 0x80) by JNI and rejected by Tomcat with close code 1007.
+ */
+function encodeStompFrameBytes(
+  command: string,
+  headers: Record<string, string> = {},
+  body = ''
+): Uint8Array {
+  const bodyBytes = body.length > 0 ? utf8Encode(body) : null;
+  const finalHeaders: Record<string, string> = { ...headers };
+  if (bodyBytes && !('content-length' in finalHeaders)) {
+    finalHeaders['content-length'] = String(bodyBytes.length);
+  }
+  const lines = [command];
+  for (const [k, v] of Object.entries(finalHeaders)) {
+    lines.push(`${k}:${v}`);
+  }
+  const headerBytes = utf8Encode(`${lines.join('\n')}\n\n`);
+  const totalLen = headerBytes.length + (bodyBytes ? bodyBytes.length : 0) + 1;
+  const frame = new Uint8Array(totalLen);
+  frame.set(headerBytes, 0);
+  if (bodyBytes) {
+    frame.set(bodyBytes, headerBytes.length);
+  }
+  frame[totalLen - 1] = 0x00;
+  return frame;
+}
+
+function sendWebSocketFrame(
+  ws: WebSocket,
+  command: string,
+  headers: Record<string, string> = {},
+  body = ''
+): void {
+  if (isReactNativeRuntime()) {
+    ws.send(encodeStompFrameBytes(command, headers, body));
+  } else {
+    ws.send(encodeStompFrameString(command, headers, body));
+  }
 }
 
 function parseStompFrames(raw: string): ParsedStompFrame[] {
@@ -232,11 +342,15 @@ export class StompConnectClient {
   }
 
   sendHeartbeat(): void {
-    if (!this.isConnected() || !this.identity) {
+    if (!this.isConnected() || !this.identity || !this.socket) {
       return;
     }
     try {
-      this.socket?.send('\n');
+      if (isReactNativeRuntime()) {
+        this.socket.send(new Uint8Array([0x0a]));
+      } else {
+        this.socket.send('\n');
+      }
       this.sendStompJson('/app/connect/heartbeat', {
         deviceId: this.identity.deviceId,
       });
@@ -281,14 +395,13 @@ export class StompConnectClient {
       if (this.socket !== ws) {
         return;
       }
-      const connectFrame = encodeStompFrame('CONNECT', {
-        'accept-version': '1.2',
-        host: '/',
-        'heart-beat': `${HEARTBEAT_INTERVAL_MS},${HEARTBEAT_INTERVAL_MS}`,
-        Authorization: `Bearer ${tokens.accessToken}`,
-      });
       try {
-        ws.send(connectFrame);
+        sendWebSocketFrame(ws, 'CONNECT', {
+          'accept-version': '1.2',
+          host: '/',
+          'heart-beat': `${HEARTBEAT_INTERVAL_MS},${HEARTBEAT_INTERVAL_MS}`,
+          Authorization: `Bearer ${tokens.accessToken}`,
+        });
       } catch {
         this.teardownSocket(false);
         this.scheduleReconnect();
@@ -296,10 +409,23 @@ export class StompConnectClient {
     };
 
     ws.onmessage = (event) => {
-      if (this.socket !== ws || typeof event.data !== 'string') {
+      if (this.socket !== ws) {
         return;
       }
-      const frames = parseStompFrames(event.data);
+      let rawText: string | null = null;
+      if (typeof event.data === 'string') {
+        rawText = event.data;
+      } else if (event.data instanceof ArrayBuffer) {
+        rawText = utf8Decode(new Uint8Array(event.data));
+      } else if (ArrayBuffer.isView(event.data)) {
+        rawText = utf8Decode(
+          new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength)
+        );
+      }
+      if (!rawText) {
+        return;
+      }
+      const frames = parseStompFrames(rawText);
       for (const frame of frames) {
         this.handleStompFrame(frame);
       }
@@ -400,12 +526,10 @@ export class StompConnectClient {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return;
     }
-    this.socket.send(
-      encodeStompFrame('SUBSCRIBE', {
-        id,
-        destination,
-      })
-    );
+    sendWebSocketFrame(this.socket, 'SUBSCRIBE', {
+      id,
+      destination,
+    });
   }
 
   private async fetchDevicesRestFallback(): Promise<void> {
@@ -446,15 +570,14 @@ export class StompConnectClient {
     }
     try {
       const body = JSON.stringify(payload);
-      this.socket.send(
-        encodeStompFrame(
-          'SEND',
-          {
-            destination,
-            'content-type': 'application/json',
-          },
-          body
-        )
+      sendWebSocketFrame(
+        this.socket,
+        'SEND',
+        {
+          destination,
+          'content-type': 'application/json',
+        },
+        body
       );
       return true;
     } catch {
@@ -506,7 +629,7 @@ export class StompConnectClient {
     }
     try {
       if (sendDisconnect && ws.readyState === WebSocket.OPEN) {
-        ws.send(encodeStompFrame('DISCONNECT'));
+        sendWebSocketFrame(ws, 'DISCONNECT');
       }
       ws.close(1000, 'Client disconnect');
     } catch {
