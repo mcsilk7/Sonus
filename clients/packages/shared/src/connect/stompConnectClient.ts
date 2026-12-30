@@ -105,7 +105,12 @@ export class StompConnectClient {
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-  private subCounter = 0;
+  private postConnectTimers: Array<ReturnType<typeof setTimeout>> = [];
+  private subIds = {
+    devices: 'sub-devices',
+    commands: 'sub-commands',
+    state: 'sub-state',
+  };
 
   constructor(apiClient: SonusApiClient, callbacks: StompConnectClientCallbacks = {}) {
     this.apiClient = apiClient;
@@ -140,6 +145,7 @@ export class StompConnectClient {
     this.shouldStayConnected = false;
     this.clearReconnectTimer();
     this.clearHeartbeatTimer();
+    this.clearPostConnectTimers();
     this.teardownSocket(true);
     this.setStatus('disconnected');
   }
@@ -150,11 +156,25 @@ export class StompConnectClient {
     }
     if (this.isConnected()) {
       this.sendHeartbeat();
+      this.registerSelf();
+      void this.fetchDevicesRestFallback();
       return;
     }
     this.reconnectAttempts = 0;
     this.clearReconnectTimer();
     void this.openSocket();
+  }
+
+  refreshDevicesSnapshot(): void {
+    if (!this.shouldStayConnected || !this.identity) {
+      return;
+    }
+    if (this.isConnected()) {
+      this.registerSelf();
+    } else {
+      this.reconnectNow();
+    }
+    void this.fetchDevicesRestFallback();
   }
 
   sendCommand(
@@ -231,7 +251,12 @@ export class StompConnectClient {
     }
 
     this.teardownSocket(false);
+    this.clearPostConnectTimers();
     this.setStatus('connecting');
+
+    // Proactively hit REST `/connect/devices` so expired access tokens (15m TTL) are automatically
+    // refreshed via SonusApiClient single-flight refresh before opening the STOMP WebSocket.
+    await this.fetchDevicesRestFallback();
 
     const tokens = await this.apiClient.getStoredTokens();
     if (!tokens?.accessToken) {
@@ -258,6 +283,7 @@ export class StompConnectClient {
       }
       const connectFrame = encodeStompFrame('CONNECT', {
         'accept-version': '1.2',
+        host: '/',
         'heart-beat': `${HEARTBEAT_INTERVAL_MS},${HEARTBEAT_INTERVAL_MS}`,
         Authorization: `Bearer ${tokens.accessToken}`,
       });
@@ -302,22 +328,48 @@ export class StompConnectClient {
         this.reconnectAttempts = 0;
         this.setStatus('connected');
         this.subscribeAll();
-        this.registerSelf();
         this.startHeartbeatTimer();
+        // Wait briefly so Spring's multi-threaded clientInboundChannel registers SUBSCRIBE
+        // before /app/connect/register triggers broadcastDevices().
+        this.clearPostConnectTimers();
+        this.postConnectTimers.push(
+          setTimeout(() => {
+            if (this.isConnected()) {
+              this.registerSelf();
+            }
+          }, 200)
+        );
+        this.postConnectTimers.push(
+          setTimeout(() => {
+            if (this.shouldStayConnected) {
+              void this.fetchDevicesRestFallback();
+            }
+          }, 700)
+        );
         break;
       }
       case 'MESSAGE': {
         const destination = frame.headers['destination'] ?? '';
+        const subscription = frame.headers['subscription'] ?? '';
         if (!frame.body) {
           return;
         }
         try {
           const parsed = JSON.parse(frame.body) as unknown;
-          if (destination.endsWith('/queue/connect/devices')) {
+          if (
+            subscription === this.subIds.devices ||
+            destination.includes('/queue/connect/devices')
+          ) {
             this.callbacks.onDevicesSnapshot?.(parsed as SessionDevicesSnapshot);
-          } else if (destination.endsWith('/queue/connect/commands')) {
+          } else if (
+            subscription === this.subIds.commands ||
+            destination.includes('/queue/connect/commands')
+          ) {
             this.callbacks.onCommand?.(parsed as ConnectCommandMessage);
-          } else if (destination.endsWith('/queue/connect/state')) {
+          } else if (
+            subscription === this.subIds.state ||
+            destination.includes('/queue/connect/state')
+          ) {
             this.callbacks.onPlaybackState?.(parsed as PlaybackStateSnapshot);
           }
         } catch {
@@ -339,22 +391,39 @@ export class StompConnectClient {
   }
 
   private subscribeAll(): void {
-    this.sendSubscribe('/user/queue/connect/devices');
-    this.sendSubscribe('/user/queue/connect/commands');
-    this.sendSubscribe('/user/queue/connect/state');
+    this.sendSubscribe(this.subIds.devices, '/user/queue/connect/devices');
+    this.sendSubscribe(this.subIds.commands, '/user/queue/connect/commands');
+    this.sendSubscribe(this.subIds.state, '/user/queue/connect/state');
   }
 
-  private sendSubscribe(destination: string): void {
+  private sendSubscribe(id: string, destination: string): void {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return;
     }
-    this.subCounter += 1;
     this.socket.send(
       encodeStompFrame('SUBSCRIBE', {
-        id: `sub-${this.subCounter}`,
+        id,
         destination,
       })
     );
+  }
+
+  private async fetchDevicesRestFallback(): Promise<void> {
+    try {
+      const snapshot = await this.apiClient.getConnectDevices();
+      if (snapshot && Array.isArray(snapshot.devices)) {
+        this.callbacks.onDevicesSnapshot?.(snapshot);
+      }
+    } catch {
+      // Non-fatal while offline or server restarting
+    }
+  }
+
+  private clearPostConnectTimers(): void {
+    for (const t of this.postConnectTimers) {
+      clearTimeout(t);
+    }
+    this.postConnectTimers = [];
   }
 
   private registerSelf(): void {

@@ -15,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.messaging.simp.annotation.SubscribeMapping;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,6 +30,15 @@ public class ConnectController {
 
     public ConnectController(ConnectSessionRegistry registry) {
         this.registry = registry;
+    }
+
+    @SubscribeMapping("/queue/connect/devices")
+    public SessionDevicesSnapshot onSubscribeDevices(Principal principal) {
+        UUID userId = resolveUserId(principal);
+        if (userId == null) {
+            return null;
+        }
+        return registry.getSnapshot(userId);
     }
 
     @MessageMapping("/connect/register")

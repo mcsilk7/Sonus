@@ -640,7 +640,7 @@ export function useSonusConnect(
   );
 
   const refreshDevices = useCallback(async () => {
-    clientRef.current?.reconnectNow();
+    clientRef.current?.refreshDevicesSnapshot();
     if (castBridge) {
       await castBridge.refreshDevices().catch(() => {});
     }

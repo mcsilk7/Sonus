@@ -678,7 +678,7 @@ export function stopSonusConnect(): void {
 }
 
 export function refreshAllDevices(): void {
-  stompClient?.reconnectNow();
+  stompClient?.refreshDevicesSnapshot();
   mobileGoogleCastBridge.refreshDiscovery();
   void mobileDlnaController.scanOnce();
   if (mobileMdnsScanner.isNativeAvailable()) {

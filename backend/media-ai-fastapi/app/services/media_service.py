@@ -199,16 +199,35 @@ class MediaService:
                 return
 
             headers = dict(resolved.httpHeaders)
-            total_bytes = await self._download_to_file(resolved.streamUrl, headers, temp_file)
+            if self._is_hls_url(resolved.streamUrl):
+                ext = "mp3"
+                storage_key = f"tracks/{track.id}.mp3"
+                temp_file = self._settings.cache_path / f"{track.id}.mp3.part"
+                await self._transcode_url_to_mp3(resolved.streamUrl, headers, temp_file)
+                total_bytes = temp_file.stat().st_size if temp_file.is_file() else 0
+                upload_mime = "audio/mpeg"
+            else:
+                total_bytes = await self._download_to_file(resolved.streamUrl, headers, temp_file)
+                upload_mime = resolved.mimeType
+                if total_bytes > 0 and self._is_hls_playlist_file(temp_file):
+                    # Upstream returned an M3U8 playlist despite non-.m3u8 URL (common on SoundCloud)
+                    self._safe_unlink(temp_file)
+                    ext = "mp3"
+                    storage_key = f"tracks/{track.id}.mp3"
+                    temp_file = self._settings.cache_path / f"{track.id}.mp3.part"
+                    await self._transcode_url_to_mp3(resolved.streamUrl, headers, temp_file)
+                    total_bytes = temp_file.stat().st_size if temp_file.is_file() else 0
+                    upload_mime = "audio/mpeg"
+
             if total_bytes <= 0:
                 logger.warning("Downloaded empty audio file for track %s; skipping R2 upload", track.id)
                 return
 
-            await self._storage.upload_file(temp_file, storage_key, resolved.mimeType)
+            await self._storage.upload_file(temp_file, storage_key, upload_mime)
             await self._db.mark_track_cached(
                 track_id=track.id,
                 storage_key=storage_key,
-                mime_type=resolved.mimeType,
+                mime_type=upload_mime,
                 file_size_bytes=total_bytes,
             )
             try:
@@ -289,27 +308,82 @@ class MediaService:
                     or (track.storage_key and track.storage_key.lower().endswith(".mp3"))
                 )
 
+                prepared_from_storage = False
                 if is_stored and track.storage_key:
-                    await self._storage.download_file(track.storage_key, tmp_src)
-                    if is_already_mp3 and tmp_src.is_file() and tmp_src.stat().st_size > 0:
-                        tmp_src.replace(target_path)
-                        self._prune_cast_mp3_dir(cast_dir, keep_max=15)
-                        return target_path
-                    await self._transcode_to_mp3(tmp_src, tmp_out)
-                else:
-                    resolved = await self.resolve_stream(track)
-                    if not track.is_cached:
-                        self.schedule_background_cache(track, resolved)
-                    total = await self._download_to_file(
-                        resolved.streamUrl, dict(resolved.httpHeaders), tmp_src
-                    )
-                    if total <= 0:
-                        raise MediaResolutionError("Upstream audio stream returned 0 bytes for Cast")
-                    if "mpeg" in (resolved.mimeType or "").lower():
-                        tmp_src.replace(target_path)
-                        self._prune_cast_mp3_dir(cast_dir, keep_max=15)
-                        return target_path
-                    await self._transcode_to_mp3(tmp_src, tmp_out)
+                    try:
+                        await self._storage.download_file(track.storage_key, tmp_src)
+                        if tmp_src.is_file() and tmp_src.stat().st_size > 0 and not self._is_hls_playlist_file(tmp_src):
+                            if is_already_mp3 and self._is_valid_mp3_file(tmp_src):
+                                tmp_src.replace(target_path)
+                                self._prune_cast_mp3_dir(cast_dir, keep_max=15)
+                                return target_path
+                            await self._transcode_to_mp3(tmp_src, tmp_out)
+                            prepared_from_storage = tmp_out.is_file() and tmp_out.stat().st_size > 0
+                        else:
+                            logger.warning(
+                                "Cached object for track %s is empty or an HLS playlist; falling back to fresh upstream resolve",
+                                track.id,
+                            )
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to prepare Cast MP3 from cached storage for track %s (%s); falling back to upstream",
+                            track.id,
+                            exc,
+                        )
+                    finally:
+                        self._safe_unlink(tmp_src)
+
+                if not prepared_from_storage:
+                    if track.source_provider == SourceProvider.LOCAL:
+                        raise MediaResolutionError("Failed to read LOCAL audio file for Cast")
+
+                    last_err: Exception | None = None
+                    for force_refresh in (False, True):
+                        self._safe_unlink(tmp_src)
+                        self._safe_unlink(tmp_out)
+                        try:
+                            resolved = await self.resolve_stream(track, force_refresh=force_refresh)
+                            if not track.is_cached:
+                                self.schedule_background_cache(track, resolved)
+
+                            headers = dict(resolved.httpHeaders)
+                            if self._is_hls_url(resolved.streamUrl):
+                                await self._transcode_url_to_mp3(resolved.streamUrl, headers, tmp_out)
+                            else:
+                                total = await self._download_to_file(
+                                    resolved.streamUrl, headers, tmp_src
+                                )
+                                if total <= 0:
+                                    raise MediaResolutionError("Upstream audio stream returned 0 bytes for Cast")
+                                if self._is_hls_playlist_file(tmp_src):
+                                    self._safe_unlink(tmp_src)
+                                    await self._transcode_url_to_mp3(
+                                        resolved.streamUrl, headers, tmp_out
+                                    )
+                                elif "mpeg" in (resolved.mimeType or "").lower() and self._is_valid_mp3_file(tmp_src):
+                                    tmp_src.replace(target_path)
+                                    self._prune_cast_mp3_dir(cast_dir, keep_max=15)
+                                    return target_path
+                                else:
+                                    await self._transcode_to_mp3(tmp_src, tmp_out)
+
+                            if tmp_out.is_file() and tmp_out.stat().st_size > 0:
+                                last_err = None
+                                break
+                            raise MediaResolutionError("ffmpeg produced an empty MP3 file for Cast")
+                        except Exception as exc:
+                            last_err = exc
+                            logger.warning(
+                                "Cast MP3 preparation attempt (force_refresh=%s) failed for track %s: %s",
+                                force_refresh,
+                                track.id,
+                                exc,
+                            )
+
+                    if last_err is not None:
+                        raise MediaResolutionError(
+                            f"Failed to prepare Cast MP3 stream: {last_err}"
+                        ) from last_err
 
                 if not tmp_out.is_file() or tmp_out.stat().st_size <= 0:
                     raise MediaResolutionError("ffmpeg produced an empty MP3 file for Cast")
@@ -320,6 +394,81 @@ class MediaService:
             finally:
                 self._safe_unlink(tmp_src)
                 self._safe_unlink(tmp_out)
+
+    async def _transcode_url_to_mp3(
+        self, url: str, headers: dict[str, str], dst_path: Path
+    ) -> None:
+        cmd: list[str] = [
+            "ffmpeg",
+            "-y",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file,http,https,tcp,tls,crypto",
+        ]
+        if headers:
+            header_blob = "".join(f"{k}: {v}\r\n" for k, v in headers.items() if k and v)
+            if header_blob:
+                cmd.extend(["-headers", header_blob])
+        cmd.extend(
+            [
+                "-i",
+                url,
+                "-vn",
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                "192k",
+                "-ar",
+                "44100",
+                "-ac",
+                "2",
+                "-f",
+                "mp3",
+                str(dst_path),
+            ]
+        )
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr_bytes = await proc.communicate()
+        if proc.returncode != 0:
+            err_text = stderr_bytes.decode("utf-8", errors="replace").strip()
+            logger.error("ffmpeg URL/HLS MP3 transcode failed (rc=%s): %s", proc.returncode, err_text)
+            raise MediaResolutionError(f"Failed to transcode HLS/URL audio for Cast: {err_text}")
+
+    @staticmethod
+    def _is_hls_url(url: str) -> bool:
+        lower = url.lower()
+        return ".m3u8" in lower or "/hls" in lower or "playlist.m3u8" in lower
+
+    @staticmethod
+    def _is_hls_playlist_file(path: Path) -> bool:
+        try:
+            with path.open("rb") as f:
+                head = f.read(64).lstrip()
+            return head.startswith(b"#EXTM3U")
+        except OSError:
+            return False
+
+    @staticmethod
+    def _is_valid_mp3_file(path: Path) -> bool:
+        try:
+            if path.stat().st_size < 1024:
+                return False
+            with path.open("rb") as f:
+                head = f.read(4)
+            if len(head) < 4:
+                return False
+            if head[:3] == b"ID3":
+                return True
+            return head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
+        except OSError:
+            return False
 
     async def _transcode_to_mp3(self, src_path: Path, dst_path: Path) -> None:
         proc = await asyncio.create_subprocess_exec(
