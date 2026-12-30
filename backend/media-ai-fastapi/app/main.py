@@ -93,7 +93,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Sonus Media & AI Engine (Internal)",
-        version="1.0.2",
+        version="1.0.3",
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,

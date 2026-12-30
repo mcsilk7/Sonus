@@ -13,7 +13,7 @@
 
     <groupId>com.sonus</groupId>
     <artifactId>core-spring</artifactId>
-    <version>1.0.2</version>
+    <version>1.0.3</version>
     <name>sonus-core-spring</name>
     <description>Sonus MVP 1.0 Core Domain &amp; API Gateway Service</description>
 

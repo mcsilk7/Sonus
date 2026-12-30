@@ -329,7 +329,7 @@ export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React
         </View>
         <View style={styles.row}>
           <Text style={styles.rowLabel}>O aplikacji</Text>
-          <Text style={styles.rowVal}>Sonus v1.0.2</Text>
+          <Text style={styles.rowVal}>Sonus v1.0.3</Text>
         </View>
         <TouchableOpacity style={[styles.row, styles.rowLast]} onPress={onLogout}>
           <Text style={styles.logoutText}>Wyloguj się</Text>
