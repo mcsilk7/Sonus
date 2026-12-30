@@ -92,7 +92,13 @@ public class ConnectSessionRegistry {
 
         SessionDevicesSnapshot snapshot = getSnapshot(userId);
         broadcastDevices(userId, snapshot);
-        log.debug("Registered Sonus Connect device {} ({}) for user {}", deviceId, type, userId);
+        log.info(
+                "Registered Sonus Connect device {} ({}) for user {} (online={})",
+                deviceId,
+                type,
+                userId,
+                snapshot.devices().size()
+        );
         return snapshot;
     }
 
@@ -298,7 +304,7 @@ public class ConnectSessionRegistry {
         }
         if (removed) {
             broadcastDevices(ref.userId(), getSnapshot(ref.userId()));
-            log.debug("Disconnected Sonus Connect device {} for user {}", ref.deviceId(), ref.userId());
+            log.info("Disconnected Sonus Connect device {} for user {}", ref.deviceId(), ref.userId());
         }
     }
 

@@ -587,57 +587,69 @@ export async function startSonusConnect(userId: string, username?: string): Prom
   });
 
   // 2. Native Google Cast SDK (Chromecast / Android TV / Google TV / Nest speakers)
-  mobileGoogleCastBridge.start({
-    onDevicesUpdated: (devices) => {
-      googleCastDevices = devices;
-      syncMergedLocalCastDevices();
-    },
-    onSessionConnected: (device) => {
-      mobileConnectStore.getState().setActiveCastDevice(device);
-    },
-    onSessionDisconnected: () => {
-      if (mobileConnectStore.getState().activeCastDevice?.type === 'CHROMECAST') {
-        mobileConnectStore.getState().setActiveCastDevice(null);
-      }
-    },
-    onPlaybackUpdate: (update) => {
-      applyTvPlaybackUpdate(update);
-    },
-    onTrackEnded: () => {
-      void handleTvTrackEnded();
-    },
-  });
+  try {
+    mobileGoogleCastBridge.start({
+      onDevicesUpdated: (devices) => {
+        googleCastDevices = devices;
+        syncMergedLocalCastDevices();
+      },
+      onSessionConnected: (device) => {
+        mobileConnectStore.getState().setActiveCastDevice(device);
+      },
+      onSessionDisconnected: () => {
+        if (mobileConnectStore.getState().activeCastDevice?.type === 'CHROMECAST') {
+          mobileConnectStore.getState().setActiveCastDevice(null);
+        }
+      },
+      onPlaybackUpdate: (update) => {
+        applyTvPlaybackUpdate(update);
+      },
+      onTrackEnded: () => {
+        void handleTvTrackEnded();
+      },
+    });
+  } catch {
+    // Non-fatal if Google Cast native bridge is unavailable
+  }
 
   // 3. Local mDNS `_googlecast._tcp` fallback scanner
-  mobileMdnsScanner.start({
-    onDeviceFound: (device) => {
-      const idx = mdnsCastDevices.findIndex((d) => d.deviceId === device.deviceId);
-      if (idx >= 0) {
-        mdnsCastDevices[idx] = device;
-      } else {
-        mdnsCastDevices = [...mdnsCastDevices, device];
-      }
-      syncMergedLocalCastDevices();
-    },
-    onDeviceRemoved: (id) => {
-      mdnsCastDevices = mdnsCastDevices.filter((d) => d.deviceId !== id);
-      syncMergedLocalCastDevices();
-    },
-  });
+  try {
+    mobileMdnsScanner.start({
+      onDeviceFound: (device) => {
+        const idx = mdnsCastDevices.findIndex((d) => d.deviceId === device.deviceId);
+        if (idx >= 0) {
+          mdnsCastDevices[idx] = device;
+        } else {
+          mdnsCastDevices = [...mdnsCastDevices, device];
+        }
+        syncMergedLocalCastDevices();
+      },
+      onDeviceRemoved: (id) => {
+        mdnsCastDevices = mdnsCastDevices.filter((d) => d.deviceId !== id);
+        syncMergedLocalCastDevices();
+      },
+    });
+  } catch {
+    // Non-fatal if Zeroconf NSD is unavailable
+  }
 
   // 4. Native DLNA / UPnP (SSDP + AVTransport SOAP) for Samsung / LG / Sony Smart TVs
-  mobileDlnaController.start({
-    onDevicesUpdated: (devices) => {
-      dlnaDevices = devices;
-      syncMergedLocalCastDevices();
-    },
-    onPlaybackUpdate: (update) => {
-      applyTvPlaybackUpdate(update);
-    },
-    onTrackEnded: () => {
-      void handleTvTrackEnded();
-    },
-  });
+  try {
+    mobileDlnaController.start({
+      onDevicesUpdated: (devices) => {
+        dlnaDevices = devices;
+        syncMergedLocalCastDevices();
+      },
+      onPlaybackUpdate: (update) => {
+        applyTvPlaybackUpdate(update);
+      },
+      onTrackEnded: () => {
+        void handleTvTrackEnded();
+      },
+    });
+  } catch {
+    // Non-fatal if DLNA native bridge is unavailable
+  }
 
   // Reconnect immediately when returning from screen sleep / background
   appStateSub = AppState.addEventListener('change', (nextState) => {
@@ -721,30 +733,38 @@ export async function fetchConnectDevicesSnapshot(): Promise<void> {
 }
 
 export function refreshAllDevices(): void {
+  void fetchConnectDevicesSnapshot();
   if (stompClient) {
     stompClient.refreshDevicesSnapshot();
   } else if (lastStartedUserId) {
     void startSonusConnect(lastStartedUserId, lastStartedUsername);
   }
-  void fetchConnectDevicesSnapshot();
-  mobileGoogleCastBridge.refreshDiscovery();
+  try {
+    mobileGoogleCastBridge.refreshDiscovery();
+  } catch {
+    // Ignore native Google Cast refresh errors
+  }
   void mobileDlnaController.scanOnce();
-  if (mobileMdnsScanner.isNativeAvailable()) {
-    mobileMdnsScanner.start({
-      onDeviceFound: (device) => {
-        const idx = mdnsCastDevices.findIndex((d) => d.deviceId === device.deviceId);
-        if (idx >= 0) {
-          mdnsCastDevices[idx] = device;
-        } else {
-          mdnsCastDevices = [...mdnsCastDevices, device];
-        }
-        syncMergedLocalCastDevices();
-      },
-      onDeviceRemoved: (id) => {
-        mdnsCastDevices = mdnsCastDevices.filter((d) => d.deviceId !== id);
-        syncMergedLocalCastDevices();
-      },
-    });
+  try {
+    if (mobileMdnsScanner.isNativeAvailable()) {
+      mobileMdnsScanner.start({
+        onDeviceFound: (device) => {
+          const idx = mdnsCastDevices.findIndex((d) => d.deviceId === device.deviceId);
+          if (idx >= 0) {
+            mdnsCastDevices[idx] = device;
+          } else {
+            mdnsCastDevices = [...mdnsCastDevices, device];
+          }
+          syncMergedLocalCastDevices();
+        },
+        onDeviceRemoved: (id) => {
+          mdnsCastDevices = mdnsCastDevices.filter((d) => d.deviceId !== id);
+          syncMergedLocalCastDevices();
+        },
+      });
+    }
+  } catch {
+    // Ignore mDNS restart errors
   }
 }
 

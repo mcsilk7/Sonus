@@ -21,6 +21,7 @@ config.resolver.extraNodeModules = {
   react: path.resolve(rootNodeModules, 'react'),
   'react-native': path.resolve(rootNodeModules, 'react-native'),
   zustand: path.resolve(rootNodeModules, 'zustand'),
+  'react-native-google-cast': path.resolve(rootNodeModules, 'react-native-google-cast'),
   'react-native-track-player': path.resolve(rootNodeModules, 'react-native-track-player'),
   'react-native-zeroconf': path.resolve(rootNodeModules, 'react-native-zeroconf'),
   'expo-file-system': path.resolve(rootNodeModules, 'expo-file-system'),

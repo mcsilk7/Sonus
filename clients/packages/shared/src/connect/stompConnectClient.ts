@@ -384,6 +384,11 @@ export class StompConnectClient {
     let ws: WebSocket;
     try {
       ws = new WebSocket(wsUrl);
+      try {
+        ws.binaryType = 'arraybuffer';
+      } catch {
+        // Ignore if runtime does not allow setting binaryType
+      }
     } catch {
       this.setStatus('disconnected');
       this.scheduleReconnect();
