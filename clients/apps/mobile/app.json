@@ -2,7 +2,7 @@
   "expo": {
     "name": "Sonus",
     "slug": "sonus-mobile",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.sonus.mobile",
-      "versionCode": 4,
+      "versionCode": 5,
       "backgroundColor": "#14131A",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -32,7 +32,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.sonus.mobile",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "infoPlist": {
         "UIBackgroundModes": ["audio"],
         "NSLocalNetworkUsageDescription": "Sonus wykorzystuje sieć lokalną Wi-Fi do wykrywania telewizorów (Chromecast, DLNA) oraz urządzeń Sonus Connect.",

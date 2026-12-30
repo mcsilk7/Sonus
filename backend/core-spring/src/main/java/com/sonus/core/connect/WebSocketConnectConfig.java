@@ -21,8 +21,11 @@ public class WebSocketConnectConfig implements WebSocketMessageBrokerConfigurer 
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
+        // Use setAllowedOrigins("*") (not setAllowedOriginPatterns) so Electron production builds
+        // sending "Origin: file://" are accepted instead of rejected with HTTP 403 by OriginPattern.
+        // Authentication is strictly enforced via Bearer JWT in StompJwtChannelInterceptor.
         registry.addEndpoint("/ws/connect")
-                .setAllowedOriginPatterns("*");
+                .setAllowedOrigins("*");
     }
 
     @Override
