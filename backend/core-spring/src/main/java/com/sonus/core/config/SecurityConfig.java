@@ -83,7 +83,17 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration config = new CorsConfiguration();
+        CorsConfiguration config = new CorsConfiguration() {
+            @Override
+            public String checkOrigin(String requestOrigin) {
+                // Electron production builds (AppImage / .exe / .dmg) load dist/index.html via file://
+                // and send "Origin: file://" on WebSocket upgrades, which Spring's OriginPattern rejects.
+                if (requestOrigin != null && requestOrigin.startsWith("file:")) {
+                    return requestOrigin;
+                }
+                return super.checkOrigin(requestOrigin);
+            }
+        };
         List<String> rawOrigins = sonusProperties.cors() != null && sonusProperties.cors().allowedOrigins() != null
                 ? sonusProperties.cors().allowedOrigins()
                 : List.of("http://localhost:5173", "http://localhost:3000");
