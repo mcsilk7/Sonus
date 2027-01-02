@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     redis_events_stream: str = "sonus:events"
     redis_consumer_group: str = "sonus-ml-group"
     redis_consumer_name: str = ""
+    redis_playlist_imports_stream: str = "sonus:playlist-imports"
+    redis_import_consumer_group: str = "sonus-import-group"
+    core_spring_url: str = "http://core-spring:8080"
     internal_api_key: str = "sonus_internal_dev_key_change_in_prod"
 
     # Object storage (Cloudflare R2 in prod, MinIO in dev)
@@ -57,6 +60,13 @@ class Settings(BaseSettings):
     worker_block_ms: int = 5000
     worker_batch_size: int = 10
     ml_analysis_lock_ttl_seconds: int = 300
+
+    # Playlist import worker settings (Etap 23)
+    import_youtube_delay_ms: int = 220
+    import_match_cache_ttl_seconds: int = 24 * 3600
+    import_progress_batch_size: int = 5
+    import_match_min_score: float = 0.62
+    import_youtube_max_retries: int = 3
 
     @property
     def cache_path(self) -> Path:

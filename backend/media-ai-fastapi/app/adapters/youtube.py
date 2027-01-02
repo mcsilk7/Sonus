@@ -73,6 +73,13 @@ class YouTubeAdapter(MediaProviderAdapter):
 
         return await asyncio.to_thread(self._search_ytdlp_fallback, query, limit)
 
+    async def search_ytmusic_songs_only(self, query: str, limit: int = 5) -> list[SearchTrackResult]:
+        """
+        Queries ytmusicapi with filter='songs' (prefers official ATV audio over OMV videos)
+        and propagates network/rate-limit errors so callers can apply retry/backoff.
+        """
+        return await asyncio.to_thread(self._search_ytmusic, query, limit)
+
     async def resolve_stream(
         self, external_id: str, source_url: str | None = None
     ) -> ResolvedStreamInfo:

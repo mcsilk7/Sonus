@@ -127,6 +127,80 @@ class Database:
                 rows = await cur.fetchall()
                 return [self._map_track(row) for row in rows]
 
+    async def find_tracks_for_import_matching(
+        self,
+        title_tokens: list[str],
+        artist_tokens: list[str],
+        raw_title: str,
+        limit: int = 25,
+    ) -> list[TrackRecord]:
+        """
+        Priority 1 lookup for playlist import across all providers (LOCAL, YOUTUBE, SOUNDCLOUD).
+        Fetches a compact candidate set from PostgreSQL for Python-side normalized scoring.
+        """
+        conditions: list[str] = []
+        params: list[Any] = []
+
+        cleaned_title = raw_title.strip()
+        if cleaned_title:
+            conditions.append("LOWER(title) = LOWER(%s)")
+            params.append(cleaned_title)
+
+        significant_title_tokens = [t for t in title_tokens if len(t) >= 3][:3]
+        if significant_title_tokens:
+            token_clauses = " AND ".join(["title ILIKE %s" for _ in significant_title_tokens])
+            conditions.append(f"({token_clauses})")
+            params.extend([f"%{tok}%" for tok in significant_title_tokens])
+        elif title_tokens:
+            conditions.append("title ILIKE %s")
+            params.append(f"%{title_tokens[0]}%")
+
+        if not conditions:
+            return []
+
+        where_title = " OR ".join(conditions)
+        artist_clause = ""
+        significant_artist = next((t for t in artist_tokens if len(t) >= 3), None)
+        if significant_artist:
+            artist_clause = "OR (artist ILIKE %s AND title ILIKE %s)"
+            title_hint = significant_title_tokens[0] if significant_title_tokens else cleaned_title[:32]
+            params.extend([f"%{significant_artist}%", f"%{title_hint}%"])
+
+        sql = f"""
+            SELECT
+                id,
+                source_provider,
+                external_id,
+                title,
+                artist,
+                album,
+                duration_ms,
+                cover_url,
+                source_url,
+                storage_key,
+                mime_type,
+                file_size_bytes,
+                is_cached
+            FROM tracks
+            WHERE ({where_title}) {artist_clause}
+            ORDER BY
+                CASE WHEN LOWER(title) = LOWER(%s) THEN 0 ELSE 1 END,
+                CASE source_provider
+                    WHEN 'LOCAL' THEN 0
+                    WHEN 'YOUTUBE' THEN 1
+                    ELSE 2
+                END,
+                created_at DESC
+            LIMIT %s
+        """
+        params.extend([cleaned_title, limit])
+
+        async with self._pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(sql, tuple(params))
+                rows = await cur.fetchall()
+                return [self._map_track(row) for row in rows]
+
     async def mark_track_cached(
         self,
         track_id: UUID,

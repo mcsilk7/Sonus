@@ -215,6 +215,10 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env.homelab}@redis:6379/0
       REDIS_EVENTS_STREAM: ${REDIS_EVENTS_STREAM:-sonus:events}
       REDIS_CONSUMER_GROUP: ${REDIS_CONSUMER_GROUP:-sonus-ml-group}
+      REDIS_PLAYLIST_IMPORTS_STREAM: ${REDIS_PLAYLIST_IMPORTS_STREAM:-sonus:playlist-imports}
+      REDIS_IMPORT_CONSUMER_GROUP: ${REDIS_IMPORT_CONSUMER_GROUP:-sonus-import-group}
+      CORE_SPRING_URL: http://core-spring:8080
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set in .env.homelab}
       S3_ENDPOINT_URL: http://minio:9000
       S3_PUBLIC_ENDPOINT_URL: https://${TAILSCALE_DOMAIN:?TAILSCALE_DOMAIN must be set in .env.homelab}:8443
       S3_PUBLIC_CUSTOM_DOMAIN: ""
