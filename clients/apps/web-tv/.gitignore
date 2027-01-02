@@ -1,0 +1,6 @@
+dist/
+dist-tizen/
+release/
+.env.local
+.env.production
+*.wgt
