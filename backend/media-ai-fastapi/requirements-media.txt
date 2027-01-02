@@ -1,0 +1,4 @@
+# Media extraction tools isolated in a late Docker layer so weekly yt-dlp upgrades
+# never invalidate PyTorch / ML or core dependency caches.
+yt-dlp>=2025.1.15
+bgutil-ytdlp-pot-provider>=0.7.0

@@ -139,10 +139,11 @@ services:
 
   # Wewnętrzny silnik mediów i AI (tylko w sieci sonus-internal)
   media-ai-fastapi:
-    image: sonus-media-ai:homelab
+    image: sonus-media-ai-api:homelab
     build:
       context: ./backend/media-ai-fastapi
       dockerfile: Dockerfile
+      target: api
     container_name: sonus-media-ai-fastapi
     restart: unless-stopped
     security_opt:
@@ -190,10 +191,11 @@ services:
 
   # Niezależny worker ML (LAION-CLAP + wektory gustu + LRU Cleaner dla MinIO)
   media-ai-worker:
-    image: sonus-media-ai:homelab
+    image: sonus-media-ai-worker:homelab
     build:
       context: ./backend/media-ai-fastapi
       dockerfile: Dockerfile
+      target: worker
     container_name: sonus-media-ai-worker
     restart: unless-stopped
     security_opt:

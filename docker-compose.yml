@@ -92,10 +92,11 @@ services:
   # Internal Media & AI Engine (HTTP API for search & low-latency streaming).
   # Intentionally NOT exposed to host ports and NEVER loads LAION-CLAP into memory.
   media-ai-fastapi:
-    image: sonus-media-ai:latest
+    image: sonus-media-ai-api:latest
     build:
       context: ./backend/media-ai-fastapi
       dockerfile: Dockerfile
+      target: api
     container_name: sonus-media-ai-fastapi
     restart: unless-stopped
     expose:
@@ -133,10 +134,11 @@ services:
   # Independent ML Worker sharing the same image & codebase as media-ai-fastapi.
   # Consumes Redis Streams (sonus:events), runs lazy LAION-CLAP inference, and persists model weights in ml_model_cache.
   media-ai-worker:
-    image: sonus-media-ai:latest
+    image: sonus-media-ai-worker:latest
     build:
       context: ./backend/media-ai-fastapi
       dockerfile: Dockerfile
+      target: worker
     container_name: sonus-media-ai-worker
     restart: unless-stopped
     command: ["python", "-m", "app.worker"]
