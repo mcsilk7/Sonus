@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { extractDeviceUserCode, type PlaylistSummary, type Track } from '@sonus/shared';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  extractDeviceUserCode,
+  type ImportJobResponse,
+  type PlaylistSummary,
+  type Track,
+} from '@sonus/shared';
 import { CloudOff } from 'lucide-react';
 import { AlbumView } from './components/AlbumView';
 import { ArtistView } from './components/ArtistView';
@@ -10,6 +15,7 @@ import { ExplorePlaylistView } from './components/ExplorePlaylistView';
 import { ExploreView } from './components/ExploreView';
 import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
+import { ImportPlaylistModal } from './components/ImportPlaylistModal';
 import { LibraryView } from './components/LibraryView';
 import { LikedView } from './components/LikedView';
 import { LinkTvModal } from './components/LinkTvModal';
@@ -61,6 +67,9 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [linkTvOpen, setLinkTvOpen] = useState(false);
   const [linkTvInitialCode, setLinkTvInitialCode] = useState('');
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [activeImportJob, setActiveImportJob] = useState<ImportJobResponse | null>(null);
+  const notifiedCompletedJobIdRef = useRef<string | null>(null);
 
   // Auto-open TV activation modal when launched with ?code=XXX-XXX
   useEffect(() => {
@@ -186,6 +195,107 @@ export function App() {
     };
   }, [loadPlaylists]);
 
+  const applyImportJobUpdate = useCallback(
+    (job: ImportJobResponse) => {
+      setActiveImportJob(job);
+      if (job.status === 'COMPLETED' && notifiedCompletedJobIdRef.current !== job.jobId) {
+        notifiedCompletedJobIdRef.current = job.jobId;
+        void loadPlaylists();
+        showToast(
+          `Zaimportowano playlistę „${job.playlistName}” (${job.matchedCount}/${job.totalCount} utworów)`
+        );
+      } else if (job.status === 'FAILED' && notifiedCompletedJobIdRef.current !== job.jobId) {
+        notifiedCompletedJobIdRef.current = job.jobId;
+        showToast(job.errorMessage || 'Import playlisty nie powiódł się');
+      }
+    },
+    [loadPlaylists, showToast]
+  );
+
+  // Resume any in-progress import job on launch
+  useEffect(() => {
+    if (!isAuthenticated || isEffectiveOffline) {
+      if (!isAuthenticated) {
+        setActiveImportJob(null);
+      }
+      return;
+    }
+    let cancelled = false;
+    void apiClient
+      .getRecentImports()
+      .then((jobs) => {
+        if (cancelled) return;
+        const inProgress = jobs.find(
+          (j) => j.status === 'QUEUED' || j.status === 'PROCESSING'
+        );
+        if (inProgress) {
+          setActiveImportJob(inProgress);
+        }
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, isEffectiveOffline]);
+
+  // Listen to real-time STOMP /user/queue/imports updates
+  useEffect(() => {
+    const onImportEvent = (event: Event) => {
+      const detail = (event as CustomEvent<ImportJobResponse>).detail;
+      if (!detail || !detail.jobId) return;
+      setActiveImportJob((prev) => {
+        if (prev && prev.jobId !== detail.jobId && (prev.status === 'QUEUED' || prev.status === 'PROCESSING')) {
+          return prev;
+        }
+        return detail;
+      });
+      if (detail.status === 'COMPLETED' || detail.status === 'FAILED') {
+        applyImportJobUpdate(detail);
+      }
+    };
+    window.addEventListener('sonus:import-update', onImportEvent);
+    return () => window.removeEventListener('sonus:import-update', onImportEvent);
+  }, [applyImportJobUpdate]);
+
+  // Poll every 2s while an import job is QUEUED or PROCESSING (works even without STOMP)
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      isEffectiveOffline ||
+      !activeImportJob ||
+      (activeImportJob.status !== 'QUEUED' && activeImportJob.status !== 'PROCESSING')
+    ) {
+      return;
+    }
+    let active = true;
+    const jobId = activeImportJob.jobId;
+    const timer = window.setInterval(() => {
+      void apiClient
+        .getImportJob(jobId)
+        .then((fresh) => {
+          if (active) {
+            applyImportJobUpdate(fresh);
+          }
+        })
+        .catch(() => {
+          // Retry on next tick
+        });
+    }, 2000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [
+    isAuthenticated,
+    isEffectiveOffline,
+    activeImportJob?.jobId,
+    activeImportJob?.status,
+    applyImportJobUpdate,
+  ]);
+
   const handleToggleLike = useCallback(
     async (track: Track) => {
       const nextLiked = !track.liked;
@@ -283,6 +393,7 @@ export function App() {
           isSonusConnectActive={isSonusConnectActive}
           onSelectView={navigateToView}
           onCreatePlaylist={handleCreatePlaylist}
+          onOpenImportModal={() => setImportModalOpen(true)}
           onToggleOfflineMode={handleToggleOfflineMode}
           onLogout={handleLogout}
         />
@@ -473,7 +584,10 @@ export function App() {
               playlists={playlists}
               likedCount={likedCount}
               likedOverrides={likedOverrides}
+              isOffline={isEffectiveOffline}
+              activeImportJob={activeImportJob}
               onSelectView={setActiveView}
+              onOpenImportModal={() => setImportModalOpen(true)}
             />
           )}
 
@@ -556,6 +670,28 @@ export function App() {
         onApproved={(code) => {
           showToast(`Telewizor połączony (kod ${code})`);
           void connect.refreshDevices();
+        }}
+      />
+
+      <ImportPlaylistModal
+        open={importModalOpen}
+        playlists={playlists}
+        activeJob={activeImportJob}
+        onClose={() => setImportModalOpen(false)}
+        onJobStarted={(job) => {
+          notifiedCompletedJobIdRef.current = null;
+          setActiveImportJob(job);
+        }}
+        onClearActiveJob={() => {
+          notifiedCompletedJobIdRef.current = null;
+          setActiveImportJob(null);
+        }}
+        onOpenPlaylist={(playlistId) => {
+          void loadPlaylists();
+          navigateToView({ type: 'playlist', playlistId });
+        }}
+        onSearchManual={(searchQuery) => {
+          navigateToView({ type: 'search', initialQuery: searchQuery });
         }}
       />
     </div>

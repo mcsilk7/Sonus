@@ -307,6 +307,9 @@ export function useSonusConnect(
       onStatusChange: (status) => {
         connectStore.getState().setConnectionStatus(status);
       },
+      onImportUpdate: (job) => {
+        window.dispatchEvent(new CustomEvent('sonus:import-update', { detail: job }));
+      },
       onInitialState: (response) => {
         connectStore.getState().applyConnectStateResponse(response);
       },

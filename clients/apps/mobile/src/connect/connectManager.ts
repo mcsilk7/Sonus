@@ -12,6 +12,7 @@ import {
   type ConnectDevice,
   type ConnectStateUpdatePayload,
   type ConnectStoreState,
+  type ImportJobResponse,
   type RepeatMode,
   type Track,
 } from '@sonus/shared';
@@ -31,6 +32,16 @@ export function useConnectStore<T>(selector: (state: ConnectStoreState) => T): T
 export const useMobileConnectStore = useConnectStore;
 
 let stompClient: StompConnectClient | null = null;
+const importUpdateListeners = new Set<(job: ImportJobResponse) => void>();
+
+export function subscribeImportUpdates(
+  listener: (job: ImportJobResponse) => void
+): () => void {
+  importUpdateListeners.add(listener);
+  return () => {
+    importUpdateListeners.delete(listener);
+  };
+}
 let connectGeneration = 0;
 let lastStartedUserId: string | null = null;
 let lastStartedUsername: string | undefined;
@@ -380,6 +391,18 @@ export async function startSonusConnect(userId: string, username?: string): Prom
         return;
       }
       void handleIncomingCommand(cmd);
+    },
+    onImportUpdate: (job) => {
+      if (myGen !== connectGeneration) {
+        return;
+      }
+      for (const listener of importUpdateListeners) {
+        try {
+          listener(job);
+        } catch {
+          // Ignore listener errors
+        }
+      }
     },
   });
 

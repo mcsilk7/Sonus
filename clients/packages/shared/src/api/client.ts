@@ -15,7 +15,10 @@ import type {
   DownloadResponse,
   ExploreChartsResponse,
   ExplorePlaylistDetailResponse,
+  ExportedPlaylistPayload,
   HomeRecommendationsResponse,
+  ImportJobResponse,
+  ImportStartResponse,
   LikedTrackItem,
   LikeStatusResponse,
   ListeningHistoryItem,
@@ -26,6 +29,8 @@ import type {
   PageResponse,
   PlaybackResponse,
   PlaylistDetail,
+  PlaylistExportFormat,
+  PlaylistImportRequestOptions,
   PlaylistSummary,
   PopularPlaylistsResponse,
   RecordPlayRequest,
@@ -559,6 +564,104 @@ export class SonusApiClient {
   }
 
   // ---------------------------------------------------------------------------
+  // Playlist File Import & Export (v2.0 — Etap 23)
+  // ---------------------------------------------------------------------------
+
+  async importPlaylistFromFile(
+    options: PlaylistImportRequestOptions
+  ): Promise<ImportStartResponse> {
+    const formData = new FormData();
+    const { file, fileName, playlistName, targetPlaylistId, includeSoundCloudFallback } = options;
+
+    if (typeof Blob !== 'undefined' && file instanceof Blob) {
+      const resolvedName =
+        fileName ?? (typeof File !== 'undefined' && file instanceof File ? file.name : 'playlist.csv');
+      (
+        formData as unknown as { append(name: string, value: Blob, fileName?: string): void }
+      ).append('file', file, resolvedName);
+    } else {
+      // React Native FormData accepts { uri, name, type }
+      const rnFile = file as { uri: string; name: string; type?: string };
+      formData.append(
+        'file',
+        {
+          uri: rnFile.uri,
+          name: fileName ?? rnFile.name,
+          type: rnFile.type ?? 'application/octet-stream',
+        } as unknown as Blob
+      );
+    }
+
+    if (playlistName && playlistName.trim().length > 0) {
+      formData.append('playlistName', playlistName.trim());
+    }
+    if (targetPlaylistId && targetPlaylistId.trim().length > 0) {
+      formData.append('targetPlaylistId', targetPlaylistId.trim());
+    }
+    formData.append(
+      'includeSoundCloudFallback',
+      includeSoundCloudFallback ? 'true' : 'false'
+    );
+
+    return this.request<ImportStartResponse>('/playlists/import', {
+      method: 'POST',
+      body: formData,
+    });
+  }
+
+  async getImportJob(jobId: string): Promise<ImportJobResponse> {
+    return this.request<ImportJobResponse>(
+      `/playlists/import/${encodeURIComponent(jobId)}`
+    );
+  }
+
+  async getRecentImports(): Promise<ImportJobResponse[]> {
+    return this.request<ImportJobResponse[]>('/playlists/import');
+  }
+
+  async exportPlaylist(
+    playlistId: string,
+    format: PlaylistExportFormat = 'json'
+  ): Promise<ExportedPlaylistPayload> {
+    const tokens = await this.storage.getTokens();
+    const headers = new Headers();
+    if (tokens?.accessToken) {
+      headers.set('Authorization', `Bearer ${tokens.accessToken}`);
+    }
+
+    const url = `${this.baseUrl}/playlists/${encodeURIComponent(playlistId)}/export?format=${encodeURIComponent(format)}`;
+    let response = await fetch(url, { method: 'GET', headers });
+
+    if (response.status === 401) {
+      const outcome = await this.refreshTokensSingleFlight();
+      if (outcome.status === 'refreshed') {
+        headers.set('Authorization', `Bearer ${outcome.tokens.accessToken}`);
+        response = await fetch(url, { method: 'GET', headers });
+      }
+    }
+
+    if (!response.ok) {
+      let message = `HTTP ${response.status}`;
+      try {
+        const errBody = (await response.json()) as ApiErrorPayload;
+        if (errBody?.message) {
+          message = errBody.message;
+        }
+      } catch {
+        // Ignore non-JSON error
+      }
+      throw new SonusApiError(response.status, message);
+    }
+
+    const content = await response.text();
+    const contentType = response.headers.get('Content-Type') ?? 'application/octet-stream';
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    const fileName = match?.[1] ?? `sonus-playlist.${format === 'm3u' ? 'm3u8' : 'json'}`;
+    return { fileName, contentType, content };
+  }
+
+  // ---------------------------------------------------------------------------
   // Internal HTTP plumbing
   // ---------------------------------------------------------------------------
 
@@ -569,7 +672,8 @@ export class SonusApiClient {
     const { skipAuth = false, isRetry = false, headers: rawHeaders, ...rest } = init;
     const headers = new Headers(rawHeaders);
 
-    if (rest.body && !headers.has('Content-Type')) {
+    const isFormData = typeof FormData !== 'undefined' && rest.body instanceof FormData;
+    if (rest.body && !isFormData && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
 

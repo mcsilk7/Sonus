@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -19,6 +19,7 @@ import {
   formatProviderLabel,
   formatRecommendationReason,
   type DownloadedPlaylistRecord,
+  type ImportJobResponse,
   type ListeningHistoryItem,
   type PlaylistSummary,
   type RecommendedTrackItem,
@@ -35,6 +36,7 @@ import {
   sendRemoteCommand,
   startSonusConnect,
   stopSonusConnect,
+  subscribeImportUpdates,
   useMobileConnectStore,
 } from './connect/connectManager';
 import {
@@ -66,6 +68,7 @@ import { AlbumScreen, ArtistScreen, ExplorePlaylistScreen } from './screens/Arti
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
 import { DevicesModal } from './screens/DevicesModal';
+import { ImportPlaylistModal } from './screens/ImportPlaylistModal';
 import { LinkTvModal } from './screens/LinkTvModal';
 import { DownloadsScreen } from './screens/DownloadsScreen';
 import { ExploreScreen } from './screens/ExploreScreen';
@@ -128,6 +131,9 @@ export function App(): React.JSX.Element {
   const [overlay, setOverlay] = useState<OverlayScreen>('none');
   const [devicesModalVisible, setDevicesModalVisible] = useState(false);
   const [linkTvModalVisible, setLinkTvModalVisible] = useState(false);
+  const [importModalVisible, setImportModalVisible] = useState(false);
+  const [activeImportJob, setActiveImportJob] = useState<ImportJobResponse | null>(null);
+  const notifiedImportJobIdRef = useRef<string | null>(null);
   const [linkTvInitialCode, setLinkTvInitialCode] = useState('');
 
   // Handle deep links / QR scans (sonus://tv/activate?code=K7M-9P2 or https://.../tv/activate?code=...)
@@ -499,6 +505,117 @@ export function App(): React.JSX.Element {
       await loadUserLibrary();
     } catch {
       // Ignore error
+    }
+  };
+
+  const applyImportJobUpdate = useCallback(
+    (job: ImportJobResponse) => {
+      setActiveImportJob(job);
+      if (job.status === 'COMPLETED' && notifiedImportJobIdRef.current !== job.jobId) {
+        notifiedImportJobIdRef.current = job.jobId;
+        void loadUserLibrary();
+      } else if (job.status === 'FAILED' && notifiedImportJobIdRef.current !== job.jobId) {
+        notifiedImportJobIdRef.current = job.jobId;
+      }
+    },
+    [loadUserLibrary]
+  );
+
+  // Resume active import job on launch
+  useEffect(() => {
+    if (!isAuthenticated || isEffectiveOffline) {
+      if (!isAuthenticated) {
+        setActiveImportJob(null);
+      }
+      return;
+    }
+    let cancelled = false;
+    void mobileApiClient
+      .getRecentImports()
+      .then((jobs) => {
+        if (cancelled) return;
+        const inProgress = jobs.find(
+          (j) => j.status === 'QUEUED' || j.status === 'PROCESSING'
+        );
+        if (inProgress) {
+          setActiveImportJob(inProgress);
+        }
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, isEffectiveOffline]);
+
+  // Real-time STOMP /user/queue/imports updates
+  useEffect(() => {
+    return subscribeImportUpdates((job) => {
+      setActiveImportJob((prev) => {
+        if (prev && prev.jobId !== job.jobId && (prev.status === 'QUEUED' || prev.status === 'PROCESSING')) {
+          return prev;
+        }
+        return job;
+      });
+      if (job.status === 'COMPLETED' || job.status === 'FAILED') {
+        applyImportJobUpdate(job);
+      }
+    });
+  }, [applyImportJobUpdate]);
+
+  // Poll every 2s while an import job is QUEUED / PROCESSING
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      isEffectiveOffline ||
+      !activeImportJob ||
+      (activeImportJob.status !== 'QUEUED' && activeImportJob.status !== 'PROCESSING')
+    ) {
+      return;
+    }
+    let active = true;
+    const jobId = activeImportJob.jobId;
+    const timer = setInterval(() => {
+      void mobileApiClient
+        .getImportJob(jobId)
+        .then((fresh) => {
+          if (active) {
+            applyImportJobUpdate(fresh);
+          }
+        })
+        .catch(() => {
+          // Retry on next tick
+        });
+    }, 2000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [
+    isAuthenticated,
+    isEffectiveOffline,
+    activeImportJob?.jobId,
+    activeImportJob?.status,
+    applyImportJobUpdate,
+  ]);
+
+  const handleOpenPlaylistById = async (playlistId: string) => {
+    try {
+      const detail = await mobileApiClient.getPlaylist(playlistId);
+      const tracks = detail.tracks.map((item) => item.track);
+      setActiveCollection({
+        kind: 'playlist',
+        id: detail.id,
+        title: detail.name,
+        subtitle: `Playlista · ${detail.ownerUsername} · ${tracks.length} utworów`,
+        coverUrl: detail.coverUrl,
+        tracks,
+        playlistDetail: detail,
+      });
+      setOverlay('detail');
+    } catch {
+      await loadUserLibrary();
     }
   };
 
@@ -1288,13 +1405,46 @@ export function App(): React.JSX.Element {
           <View style={styles.screenPad}>
             <View style={styles.libHeader}>
               <Text style={styles.pageTitle}>Twoja biblioteka</Text>
-              <TouchableOpacity
-                style={styles.plusBtn}
-                onPress={() => setCreatingPlaylist((prev) => !prev)}
-              >
-                <Text style={styles.plusText}>{creatingPlaylist ? '✕' : '+'}</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {!isEffectiveOffline ? (
+                  <TouchableOpacity
+                    style={styles.importBtn}
+                    onPress={() => setImportModalVisible(true)}
+                  >
+                    <Text style={styles.importBtnText}>↑ Importuj z pliku</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity
+                  style={styles.plusBtn}
+                  onPress={() => setCreatingPlaylist((prev) => !prev)}
+                >
+                  <Text style={styles.plusText}>{creatingPlaylist ? '✕' : '+'}</Text>
+                </TouchableOpacity>
+              </View>
             </View>
+
+            {activeImportJob ? (
+              <TouchableOpacity
+                style={styles.importBanner}
+                onPress={() => setImportModalVisible(true)}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.importBannerTitle} numberOfLines={1}>
+                    {activeImportJob.playlistName}
+                  </Text>
+                  <Text style={styles.importBannerSub} numberOfLines={1}>
+                    {activeImportJob.status === 'QUEUED'
+                      ? 'W kolejce do importu…'
+                      : activeImportJob.status === 'PROCESSING'
+                        ? `Importowanie: ${activeImportJob.processedCount} / ${activeImportJob.totalCount}`
+                        : activeImportJob.status === 'COMPLETED'
+                          ? `Zaimportowano ${activeImportJob.matchedCount} / ${activeImportJob.totalCount} utworów`
+                          : 'Import nie powiódł się'}
+                  </Text>
+                </View>
+                <Text style={styles.importBannerAction}>Szczegóły</Text>
+              </TouchableOpacity>
+            ) : null}
 
             {creatingPlaylist ? (
               <View style={styles.newPlRow}>
@@ -1643,6 +1793,30 @@ export function App(): React.JSX.Element {
       <DevicesModal
         visible={devicesModalVisible}
         onClose={() => setDevicesModalVisible(false)}
+      />
+      <ImportPlaylistModal
+        visible={importModalVisible}
+        playlists={playlists}
+        activeJob={activeImportJob}
+        onClose={() => setImportModalVisible(false)}
+        onJobStarted={(job) => {
+          notifiedImportJobIdRef.current = null;
+          setActiveImportJob(job);
+        }}
+        onClearActiveJob={() => {
+          notifiedImportJobIdRef.current = null;
+          setActiveImportJob(null);
+        }}
+        onOpenPlaylist={(playlistId) => {
+          void loadUserLibrary();
+          void handleOpenPlaylistById(playlistId);
+        }}
+        onSearchManual={(searchQuery) => {
+          setOverlay('none');
+          setTab('search');
+          setQuery(searchQuery);
+          void runSearch(searchQuery, searchFilter);
+        }}
       />
       {linkTvModal}
       {addToPlaylistModal}
@@ -2100,5 +2274,45 @@ const styles = StyleSheet.create({
   suggestionText: {
     fontSize: 13,
     color: colors.textPrimary,
+  },
+  importBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderPill,
+  },
+  importBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  importBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderPill,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  importBannerTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  importBannerSub: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  importBannerAction: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.accent,
   },
 });

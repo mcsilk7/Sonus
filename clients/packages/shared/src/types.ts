@@ -56,6 +56,74 @@ export interface DeviceApproveResponse {
   approvedAt: number;
 }
 
+export interface DeviceTokenPollResultExpired {
+  status: 'expired';
+  message: string;
+}
+
+// -----------------------------------------------------------------------------
+// Playlist File Import & Export (v2.0 — Etap 23)
+// -----------------------------------------------------------------------------
+
+export type ImportJobStatus = 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+
+export type UnmatchedReason = 'NOT_FOUND' | 'LOW_CONFIDENCE' | 'ERROR';
+
+export interface UnmatchedTrack {
+  index: number;
+  title: string;
+  artist: string;
+  album: string | null;
+  reason: UnmatchedReason;
+}
+
+export interface ImportStartResponse {
+  jobId: string;
+  totalTracks: number;
+  status: ImportJobStatus;
+  playlistName: string;
+  targetPlaylistId: string | null;
+}
+
+export interface ImportJobResponse {
+  jobId: string;
+  status: ImportJobStatus;
+  processedCount: number;
+  totalCount: number;
+  matchedCount: number;
+  unmatchedCount: number;
+  playlistId: string | null;
+  playlistName: string;
+  sourceFileName: string;
+  includeSoundCloudFallback: boolean;
+  unmatchedTracks: UnmatchedTrack[];
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReactNativeFileAsset {
+  uri: string;
+  name: string;
+  type?: string;
+}
+
+export interface PlaylistImportRequestOptions {
+  file: File | Blob | ReactNativeFileAsset;
+  fileName?: string;
+  playlistName?: string;
+  targetPlaylistId?: string;
+  includeSoundCloudFallback?: boolean;
+}
+
+export type PlaylistExportFormat = 'json' | 'm3u';
+
+export interface ExportedPlaylistPayload {
+  fileName: string;
+  contentType: string;
+  content: string;
+}
+
 export type DeviceTokenPollResult =
   | { status: 'approved'; auth: AuthResponse }
   | { status: 'pending'; interval: number; expiresIn: number }

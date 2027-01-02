@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { PlaylistSummary, SavedAlbum, SavedArtist } from '@sonus/shared';
+import type { ImportJobResponse, PlaylistSummary, SavedAlbum, SavedArtist } from '@sonus/shared';
 import {
   BookmarkCheck,
+  CheckCircle2,
   Disc3,
   Heart,
+  Loader2,
   Trash2,
+  Upload,
   User as UserIcon,
 } from 'lucide-react';
 import { apiClient } from '../lib/sonus';
@@ -17,13 +20,19 @@ interface LibraryViewProps {
   playlists: PlaylistSummary[];
   likedCount: number;
   likedOverrides: Record<string, boolean>;
+  isOffline?: boolean;
+  activeImportJob?: ImportJobResponse | null;
   onSelectView: (view: ActiveView) => void;
+  onOpenImportModal: () => void;
 }
 
 export function LibraryView({
   playlists,
   likedCount,
+  isOffline = false,
+  activeImportJob = null,
   onSelectView,
+  onOpenImportModal,
 }: LibraryViewProps) {
   const [tab, setTab] = useState<LibraryTab>('playlists');
   const [savedArtists, setSavedArtists] = useState<SavedArtist[]>([]);
@@ -81,7 +90,7 @@ export function LibraryView({
     <>
       <div className="topbar-row">
         <h2 className="page-title">Twoja biblioteka</h2>
-        <div className="pill-row">
+        <div className="pill-row" style={{ alignItems: 'center' }}>
           <button
             type="button"
             className={`pill ${tab === 'playlists' ? 'active' : ''}`}
@@ -103,8 +112,72 @@ export function LibraryView({
           >
             Albumy ({savedAlbums.length})
           </button>
+          {!isOffline && (
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{
+                padding: '7px 13px',
+                fontSize: 12.5,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                marginLeft: 6,
+              }}
+              onClick={onOpenImportModal}
+            >
+              <Upload size={14} />
+              Importuj z pliku
+            </button>
+          )}
         </div>
       </div>
+
+      {activeImportJob && (
+        <button
+          type="button"
+          onClick={onOpenImportModal}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '10px 14px',
+            marginBottom: 14,
+            borderRadius: 12,
+            border: '1px solid var(--border-pill)',
+            background: 'var(--bg-elevated)',
+            color: 'var(--text-primary)',
+            cursor: 'pointer',
+            textAlign: 'left',
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13 }}>
+            {activeImportJob.status === 'QUEUED' || activeImportJob.status === 'PROCESSING' ? (
+              <Loader2 size={15} color="#FF6A3D" />
+            ) : (
+              <CheckCircle2
+                size={15}
+                color={activeImportJob.status === 'FAILED' ? '#e5645a' : '#6CC070'}
+              />
+            )}
+            <span>
+              <strong>{activeImportJob.playlistName}</strong> —{' '}
+              {activeImportJob.status === 'QUEUED'
+                ? 'w kolejce do importu…'
+                : activeImportJob.status === 'PROCESSING'
+                  ? `importowanie (${activeImportJob.processedCount} / ${activeImportJob.totalCount})`
+                  : activeImportJob.status === 'COMPLETED'
+                    ? `zaimportowano ${activeImportJob.matchedCount} / ${activeImportJob.totalCount} utworów`
+                    : 'import nie powiódł się'}
+            </span>
+          </span>
+          <span style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
+            Pokaż szczegóły
+          </span>
+        </button>
+      )}
 
       {tab === 'playlists' && (
         <div className="library-list">

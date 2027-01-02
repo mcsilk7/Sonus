@@ -1,4 +1,5 @@
 import type { SonusApiClient } from '../api/client';
+import type { ImportJobResponse } from '../types';
 import type {
   ConnectCommandAction,
   ConnectCommandMessage,
@@ -23,6 +24,7 @@ export interface StompConnectClientCallbacks {
   onDevicesMessage?: (message: ConnectDevicesMessage) => void;
   onSessionState?: (state: ConnectSessionState) => void;
   onCommand?: (command: ConnectCommandMessage) => void;
+  onImportUpdate?: (job: ImportJobResponse) => void;
 }
 
 interface ParsedStompFrame {
@@ -222,6 +224,7 @@ export class StompConnectClient {
     devices: 'sub-devices',
     commands: 'sub-commands',
     state: 'sub-state',
+    imports: 'sub-imports',
   };
 
   constructor(apiClient: SonusApiClient, callbacks: StompConnectClientCallbacks = {}) {
@@ -525,6 +528,11 @@ export class StompConnectClient {
             destination.includes('/queue/connect/state')
           ) {
             this.callbacks.onSessionState?.(parsed as ConnectSessionState);
+          } else if (
+            subscription === this.subIds.imports ||
+            destination.includes('/queue/imports')
+          ) {
+            this.callbacks.onImportUpdate?.(parsed as ImportJobResponse);
           }
         } catch {
           // Ignore malformed JSON frames
@@ -548,6 +556,7 @@ export class StompConnectClient {
     this.sendSubscribe(this.subIds.devices, '/user/queue/connect/devices');
     this.sendSubscribe(this.subIds.commands, '/user/queue/connect/commands');
     this.sendSubscribe(this.subIds.state, '/user/queue/connect/state');
+    this.sendSubscribe(this.subIds.imports, '/user/queue/imports');
   }
 
   private sendSubscribe(id: string, destination: string): void {

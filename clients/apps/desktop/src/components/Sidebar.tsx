@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   Settings,
+  Upload,
 } from 'lucide-react';
 import { useOfflineStore, usePlayerStore } from '../lib/sonus';
 
@@ -39,6 +40,7 @@ interface SidebarProps {
   isSonusConnectActive: boolean;
   onSelectView: (view: ActiveView) => void;
   onCreatePlaylist: (name: string, description: string) => Promise<void>;
+  onOpenImportModal: () => void;
   onToggleOfflineMode: () => Promise<void>;
   onLogout: () => Promise<void>;
 }
@@ -50,6 +52,7 @@ export function Sidebar({
   isSonusConnectActive,
   onSelectView,
   onCreatePlaylist,
+  onOpenImportModal,
   onToggleOfflineMode,
   onLogout,
 }: SidebarProps) {
@@ -232,15 +235,26 @@ export function Sidebar({
       <div className="sidebar-section-header">
         <span className="sidebar-section-label">TWOJE PLAYLISTY</span>
         {!isEffectiveOffline && (
-          <button
-            type="button"
-            className="icon-btn"
-            style={{ width: 26, height: 26 }}
-            title="Nowa playlista"
-            onClick={() => setCreating((prev) => !prev)}
-          >
-            <Plus size={15} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 26, height: 26 }}
+              title="Importuj playlistę z pliku"
+              onClick={onOpenImportModal}
+            >
+              <Upload size={14} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 26, height: 26 }}
+              title="Nowa playlista"
+              onClick={() => setCreating((prev) => !prev)}
+            >
+              <Plus size={15} />
+            </button>
+          </div>
         )}
       </div>
 
