@@ -60,6 +60,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/tv", "/tv/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/cast/stream/**").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/v1/cast/stream/**").permitAll()
+                        .requestMatchers("/internal/v1/playlists/import/**").permitAll()
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/v1/auth/register",

@@ -277,6 +277,9 @@ services:
       SONUS_MEDIA_SERVICE_URL: http://media-ai-fastapi:8000
       SONUS_INTERNAL_API_KEY: ${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set in .env.homelab}
       SONUS_REDIS_EVENTS_STREAM: ${REDIS_EVENTS_STREAM:-sonus:events}
+      SONUS_REDIS_PLAYLIST_IMPORTS_STREAM: ${REDIS_PLAYLIST_IMPORTS_STREAM:-sonus:playlist-imports}
+      SONUS_IMPORT_MAX_FILE_SIZE_BYTES: ${SONUS_IMPORT_MAX_FILE_SIZE_BYTES:-5242880}
+      SONUS_IMPORT_MAX_TRACKS: ${SONUS_IMPORT_MAX_TRACKS:-500}
       SONUS_ALLOWED_ORIGINS: ${SONUS_ALLOWED_ORIGINS:-https://${TAILSCALE_DOMAIN},app://*,file://*,null,http://localhost:5173}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]

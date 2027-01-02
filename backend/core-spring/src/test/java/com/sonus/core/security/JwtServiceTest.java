@@ -23,8 +23,9 @@ class JwtServiceTest {
         SonusProperties properties = new SonusProperties(
                 new SonusProperties.Jwt(TEST_SECRET_BASE64, 900_000L, 2_592_000_000L),
                 new SonusProperties.MediaService("http://localhost:8000", "test-key"),
-                new SonusProperties.Redis("sonus:events"),
-                new SonusProperties.Cors(List.of("http://localhost:5173"))
+                new SonusProperties.Redis("sonus:events", "sonus:playlist-imports"),
+                new SonusProperties.Cors(List.of("http://localhost:5173")),
+                SonusProperties.PlaylistImport.defaults()
         );
         jwtService = new JwtService(properties);
     }

@@ -2918,6 +2918,366 @@
           }
         }
       ]
+    },
+    {
+      "name": "12. Playlist Import & Export (v2.0)",
+      "item": [
+        {
+          "name": "Create Playlist for Export Test",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Playlist created', function () {",
+                  "    pm.expect(body.id).to.be.a('string');",
+                  "});",
+                  "pm.environment.set('importExportPlaylistId', body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sonus Export Roundtrip\",\n  \"description\": \"Created by Postman v2.0 import/export tests\",\n  \"isPublic\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Add Track to Export Test Playlist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Track added to playlist', function () {",
+                  "    pm.expect(body.tracks.length).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"trackId\": \"{{trackId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{importExportPlaylistId}}/tracks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{importExportPlaylistId}}",
+                "tracks"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Export Playlist as JSON",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Attachment header and JSON export payload valid', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Disposition')).to.include('.json');",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.name).to.eql('Sonus Export Roundtrip');",
+                  "    pm.expect(body.tracks).to.be.an('array').with.lengthOf(1);",
+                  "    pm.expect(body.tracks[0].title).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{importExportPlaylistId}}/export?format=json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{importExportPlaylistId}}",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "json"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Export Playlist as M3U",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Valid M3U8 export body', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Disposition')).to.include('.m3u8');",
+                  "    const text = pm.response.text();",
+                  "    pm.expect(text).to.include('#EXTM3U');",
+                  "    pm.expect(text).to.include('#PLAYLIST:Sonus Export Roundtrip');",
+                  "    pm.expect(text).to.include('#EXTINF:');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{importExportPlaylistId}}/export?format=m3u",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{importExportPlaylistId}}",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "m3u"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Import Playlist from CSV File",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 202 Accepted', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Import job queued with 3 tracks', function () {",
+                  "    pm.expect(body.jobId).to.be.a('string');",
+                  "    pm.expect(body.totalTracks).to.eql(3);",
+                  "    pm.expect(body.status).to.eql('QUEUED');",
+                  "    pm.expect(body.playlistName).to.eql('Postman CSV Import');",
+                  "});",
+                  "pm.environment.set('importJobId', body.jobId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "docs/postman/sample-import-playlist.csv"
+                },
+                {
+                  "key": "playlistName",
+                  "value": "Postman CSV Import",
+                  "type": "text"
+                },
+                {
+                  "key": "includeSoundCloudFallback",
+                  "value": "false",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "import"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Import Job Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Import job state returned with required fields', function () {",
+                  "    pm.expect(body.jobId).to.eql(pm.environment.get('importJobId'));",
+                  "    pm.expect(['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED']).to.include(body.status);",
+                  "    pm.expect(body.totalCount).to.eql(3);",
+                  "    pm.expect(body.processedCount).to.be.a('number');",
+                  "    pm.expect(body.matchedCount).to.be.a('number');",
+                  "    pm.expect(body.unmatchedCount).to.be.a('number');",
+                  "    pm.expect(body.unmatchedTracks).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/import/{{importJobId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "import",
+                "{{importJobId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Recent Import Jobs",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const list = pm.response.json();",
+                  "pm.test('Recent imports list contains created job', function () {",
+                  "    pm.expect(list).to.be.an('array');",
+                  "    pm.expect(list.some(j => j.jobId === pm.environment.get('importJobId'))).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "import"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cleanup Export Test Playlist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204 No Content', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/playlists/{{importExportPlaylistId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "playlists",
+                "{{importExportPlaylistId}}"
+              ]
+            }
+          }
+        }
+      ]
     }
   ]
 }

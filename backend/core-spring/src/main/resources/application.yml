@@ -6,6 +6,11 @@ spring:
   application:
     name: sonus-core-spring
 
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 7MB
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/sonus}
     username: ${SPRING_DATASOURCE_USERNAME:sonus}
@@ -58,6 +63,11 @@ sonus:
     internal-api-key: ${SONUS_INTERNAL_API_KEY:sonus_internal_dev_key_change_in_prod}
   redis:
     events-stream: ${SONUS_REDIS_EVENTS_STREAM:sonus:events}
+    playlist-imports-stream: ${SONUS_REDIS_PLAYLIST_IMPORTS_STREAM:sonus:playlist-imports}
+  playlist-import:
+    max-file-size-bytes: ${SONUS_IMPORT_MAX_FILE_SIZE_BYTES:5242880}
+    max-tracks: ${SONUS_IMPORT_MAX_TRACKS:500}
+    job-ttl-hours: ${SONUS_IMPORT_JOB_TTL_HOURS:24}
   cors:
     allowed-origins: ${SONUS_ALLOWED_ORIGINS:${SONUS_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}}
 
