@@ -12,7 +12,7 @@ import {
   mobileConnectStore,
   refreshAllDevices,
   selectConnectDevice,
-  useMobileConnectStore,
+  useConnectStore,
 } from '../connect/connectManager';
 
 interface DevicesModalProps {
@@ -21,7 +21,7 @@ interface DevicesModalProps {
 }
 
 function DeviceOutlineIcon({ type }: { type: ConnectDevice['type'] }): React.JSX.Element {
-  if (type === 'SONUS_MOBILE') {
+  if (type === 'MOBILE') {
     return (
       <View
         style={{
@@ -34,36 +34,71 @@ function DeviceOutlineIcon({ type }: { type: ConnectDevice['type'] }): React.JSX
       />
     );
   }
+  if (type === 'TV') {
+    return (
+      <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <View
+          style={{
+            width: 22,
+            height: 15,
+            borderRadius: 2.5,
+            borderWidth: 1.7,
+            borderColor: '#F4F3F8',
+          }}
+        />
+        <View
+          style={{
+            width: 14,
+            height: 1.8,
+            borderRadius: 1,
+            backgroundColor: '#F4F3F8',
+            marginTop: 2.5,
+          }}
+        />
+      </View>
+    );
+  }
   return (
     <View style={{ alignItems: 'center', justifyContent: 'center' }}>
       <View
         style={{
-          width: 21,
-          height: 14,
-          borderRadius: 2.5,
+          width: 20,
+          height: 13,
+          borderRadius: 2,
           borderWidth: 1.7,
           borderColor: '#F4F3F8',
         }}
       />
       <View
         style={{
-          width: 9,
+          width: 24,
           height: 1.8,
           borderRadius: 1,
           backgroundColor: '#F4F3F8',
-          marginTop: 2.5,
+          marginTop: 2,
         }}
       />
     </View>
   );
 }
 
+function getDeviceSubtitle(device: ConnectDevice): string {
+  if (device.isActive) {
+    return 'Odtwarza teraz';
+  }
+  if (device.type === 'TV') {
+    return 'Telewizor · Sonus Connect';
+  }
+  if (device.type === 'MOBILE') {
+    return 'Telefon · Sonus Connect';
+  }
+  return 'Komputer · Sonus Connect';
+}
+
 export function DevicesModal({ visible, onClose }: DevicesModalProps): React.JSX.Element {
-  const sonusDevices = useMobileConnectStore((s) => s.sonusDevices);
-  const localCastDevices = useMobileConnectStore((s) => s.localCastDevices);
-  const activeDeviceId = useMobileConnectStore((s) => s.activeDeviceId);
-  const activeCastDevice = useMobileConnectStore((s) => s.activeCastDevice);
-  const selfDeviceId = useMobileConnectStore((s) => s.selfDeviceId);
+  const rawDevices = useConnectStore((s) => s.devices);
+  const activeDeviceId = useConnectStore((s) => s.activeDeviceId);
+  const myDeviceId = useConnectStore((s) => s.myDeviceId);
 
   useEffect(() => {
     if (!visible) {
@@ -72,16 +107,16 @@ export function DevicesModal({ visible, onClose }: DevicesModalProps): React.JSX
     refreshAllDevices();
     const timer = setInterval(() => {
       refreshAllDevices();
-    }, 3000);
+    }, 5000);
     return () => {
       clearInterval(timer);
     };
   }, [visible]);
 
   const devices = useMemo(
-    () => mobileConnectStore.getState().getUnifiedDevices(),
+    () => mobileConnectStore.getState().getOrderedDevices(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sonusDevices, localCastDevices, activeDeviceId, activeCastDevice, selfDeviceId]
+    [rawDevices, activeDeviceId, myDeviceId]
   );
 
   const handlePressDevice = async (device: ConnectDevice) => {
@@ -106,10 +141,8 @@ export function DevicesModal({ visible, onClose }: DevicesModalProps): React.JSX
             {devices.map((device, index) => {
               const displayName = device.isCurrentDevice
                 ? 'Ten telefon'
-                : device.deviceName;
-              const subtitle = device.isActive
-                ? 'Odtwarza teraz'
-                : 'Dostępne w sieci Wi-Fi';
+                : device.name;
+              const subtitle = getDeviceSubtitle(device);
               const isLast = index === devices.length - 1;
 
               return (

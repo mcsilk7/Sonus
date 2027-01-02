@@ -100,10 +100,9 @@ export function App(): React.JSX.Element {
   const resetPlayer = useMobilePlayerStore((s) => s.reset);
 
   const activeDeviceId = useMobileConnectStore((s) => s.activeDeviceId);
-  const selfDeviceId = useMobileConnectStore((s) => s.selfDeviceId);
-  const activeCastDevice = useMobileConnectStore((s) => s.activeCastDevice);
-  const sonusDevices = useMobileConnectStore((s) => s.sonusDevices);
-  const remoteState = useMobileConnectStore((s) => s.remotePlaybackState);
+  const devices = useMobileConnectStore((s) => s.devices);
+  const isRemote = useMobileConnectStore((s) => s.isRemoteControlling);
+  const remoteState = useMobileConnectStore((s) => s.remoteState);
   const connectNotice = useMobileConnectStore((s) => s.notice);
 
   const isOnline = useMobileOfflineStore((s) => s.isOnline);
@@ -118,12 +117,7 @@ export function App(): React.JSX.Element {
   const setManualOfflineMode = useMobileOfflineStore((s) => s.setManualOfflineMode);
 
   const isEffectiveOffline = !isOnline || manualOfflineMode;
-  const isRemote = Boolean(
-    activeCastDevice || (activeDeviceId && selfDeviceId && activeDeviceId !== selfDeviceId)
-  );
-  const activeRemoteDevice = activeCastDevice
-    ?? sonusDevices.find((d) => d.deviceId === activeDeviceId)
-    ?? null;
+  const activeRemoteDevice = devices.find((d) => d.deviceId === activeDeviceId) ?? null;
   const currentTrack = isRemote ? (remoteState?.currentTrack ?? localCurrentTrack) : localCurrentTrack;
   const isPlaying = isRemote ? Boolean(remoteState?.isPlaying) : localIsPlaying;
 
@@ -261,8 +255,8 @@ export function App(): React.JSX.Element {
   }, [isAuthenticated, isEffectiveOffline, loadUserLibrary]);
 
   useEffect(() => {
-    // Never start local TrackPlayer audio when controlling a TV or remote Sonus device
-    if (mobileConnectStore.getState().isRemoteMode()) {
+    // Never start local TrackPlayer audio when another device is active
+    if (mobileConnectStore.getState().isRemoteControlling) {
       void TrackPlayer.pause().catch(() => {});
       return;
     }
@@ -277,7 +271,7 @@ export function App(): React.JSX.Element {
     if (!localCurrentTrack || !resolvedAudioUrl || isNativeTrackLoading()) {
       return;
     }
-    if (mobileConnectStore.getState().isRemoteMode()) {
+    if (mobileConnectStore.getState().isRemoteControlling) {
       void TrackPlayer.pause().catch(() => {});
       return;
     }
@@ -1504,7 +1498,7 @@ export function App(): React.JSX.Element {
           <View style={styles.remoteBarLeft}>
             <View style={styles.remoteDot} />
             <Text style={styles.remoteBarText} numberOfLines={1}>
-              {`Odtwarzanie na: ${activeRemoteDevice?.deviceName || 'Urządzenie'}`}
+              {`Odtwarzanie na: ${activeRemoteDevice?.name || 'Urządzenie'}`}
             </Text>
           </View>
           <TouchableOpacity
@@ -1561,7 +1555,7 @@ export function App(): React.JSX.Element {
             style={styles.miniPlayBtn}
             onPress={() => {
               if (isRemote) {
-                sendRemoteCommand(isPlaying ? 'PAUSE' : 'RESUME');
+                sendRemoteCommand(isPlaying ? 'PAUSE' : 'PLAY');
               } else {
                 togglePlayPause();
               }

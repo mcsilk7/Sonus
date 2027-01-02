@@ -6,12 +6,6 @@ import {
   OfflineStorageManager,
   type ElectronDownloadParams,
 } from './offlineManager.cjs';
-import {
-  TvCastManager,
-  type CastAudioMedia,
-  type CastPlaybackState,
-  type TvCastDevice,
-} from './tvCastManager.cjs';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -27,33 +21,12 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
-let castManager: TvCastManager | null = null;
 let offlineManager: OfflineStorageManager | null = null;
 
 function sendToRenderer(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
   }
-}
-
-interface CastStatusPayload {
-  hostname: string;
-  devices: TvCastDevice[];
-  activeDevice: TvCastDevice | null;
-  playback: CastPlaybackState | null;
-}
-
-function buildCastStatus(): CastStatusPayload {
-  return {
-    hostname: os.hostname(),
-    devices: castManager ? castManager.getDevices() : [],
-    activeDevice: castManager ? castManager.getActiveDevice() : null,
-    playback: castManager ? castManager.getPlaybackState() : null,
-  };
-}
-
-function broadcastCastStatus(): void {
-  sendToRenderer('sonus-cast:status-changed', buildCastStatus());
 }
 
 function resolveAppIconPath(): string | undefined {
@@ -98,58 +71,11 @@ function createWindow(): void {
   });
 }
 
-function setupCastIpc(): void {
-  castManager = new TvCastManager({
-    onStatusChanged: () => {
-      broadcastCastStatus();
-    },
-    onTrackEnded: () => {
-      sendToRenderer('sonus-cast:track-ended', { endedAt: Date.now() });
-    },
-  });
-
-  ipcMain.handle('sonus-cast:get-status', () => buildCastStatus());
-
-  ipcMain.handle('sonus-cast:refresh-devices', () => {
-    castManager?.refreshDiscovery();
-    return buildCastStatus();
-  });
-
-  ipcMain.handle(
-    'sonus-cast:play',
-    async (_event, deviceId: string, media: CastAudioMedia) => {
-      if (!castManager) {
-        throw new Error('Cast manager niedostępny');
-      }
-      await castManager.castMediaToDevice(String(deviceId), media);
-      return buildCastStatus();
-    }
-  );
-
-  ipcMain.handle('sonus-cast:pause', async () => {
-    await castManager?.pauseCast();
-    return buildCastStatus();
-  });
-
-  ipcMain.handle('sonus-cast:resume', async () => {
-    await castManager?.resumeCast();
-    return buildCastStatus();
-  });
-
-  ipcMain.handle('sonus-cast:seek', async (_event, positionMs: number) => {
-    await castManager?.seekCast(Number(positionMs));
-    return buildCastStatus();
-  });
-
-  ipcMain.handle('sonus-cast:volume', async (_event, volume: number) => {
-    await castManager?.setCastVolume(Number(volume));
-    return buildCastStatus();
-  });
-
-  ipcMain.handle('sonus-cast:stop', async () => {
-    await castManager?.stopCast();
-    return buildCastStatus();
-  });
+function setupDeviceIpc(): void {
+  ipcMain.handle('sonus-device:get-info', () => ({
+    hostname: os.hostname(),
+    platform: process.platform,
+  }));
 }
 
 function setupOfflineIpc(): void {
@@ -208,7 +134,7 @@ function setupOfflineIpc(): void {
 }
 
 app.whenReady().then(async () => {
-  setupCastIpc();
+  setupDeviceIpc();
   setupOfflineIpc();
 
   if (offlineManager) {
@@ -222,17 +148,12 @@ app.whenReady().then(async () => {
   }
 
   createWindow();
-  castManager?.startDiscovery();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }
   });
-});
-
-app.on('before-quit', () => {
-  castManager?.dispose();
 });
 
 app.on('window-all-closed', () => {

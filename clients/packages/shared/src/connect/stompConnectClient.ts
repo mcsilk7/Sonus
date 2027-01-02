@@ -3,25 +3,26 @@ import type {
   ConnectCommandAction,
   ConnectCommandMessage,
   ConnectConnectionStatus,
+  ConnectDevicesMessage,
   ConnectDeviceType,
-  PlaybackStateSnapshot,
-  SessionDevicesSnapshot,
+  ConnectSessionState,
+  ConnectStateResponse,
+  ConnectStateUpdatePayload,
 } from './types';
 
 export interface StompConnectIdentity {
   deviceId: string;
-  deviceName: string;
+  name: string;
   type: ConnectDeviceType;
   platform: string;
-  capabilities?: string[];
-  trustedDeviceIds?: string[];
 }
 
 export interface StompConnectClientCallbacks {
   onStatusChange?: (status: ConnectConnectionStatus) => void;
-  onDevicesSnapshot?: (snapshot: SessionDevicesSnapshot) => void;
+  onInitialState?: (response: ConnectStateResponse) => void;
+  onDevicesMessage?: (message: ConnectDevicesMessage) => void;
+  onSessionState?: (state: ConnectSessionState) => void;
   onCommand?: (command: ConnectCommandMessage) => void;
-  onPlaybackState?: (state: PlaybackStateSnapshot) => void;
 }
 
 interface ParsedStompFrame {
@@ -201,8 +202,8 @@ function parseStompFrames(raw: string): ParsedStompFrame[] {
 }
 
 /**
- * Lightweight, zero-dependency STOMP 1.2 client over native WebSocket.
- * Works identically in Electron Renderer, Browser, and React Native (Android/iOS).
+ * Sonus Connect 2.0 (Cloud Session Hub) — zero-dependency STOMP 1.2 client over WebSocket.
+ * Works across Wi-Fi and LTE on Electron Desktop, Browser, React Native (Android/iOS), and TV.
  */
 export class StompConnectClient {
   private readonly apiClient: SonusApiClient;
@@ -212,11 +213,12 @@ export class StompConnectClient {
   private socket: WebSocket | null = null;
   private status: ConnectConnectionStatus = 'disconnected';
   private shouldStayConnected = false;
+  private openGeneration = 0;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private postConnectTimers: Array<ReturnType<typeof setTimeout>> = [];
-  private subIds = {
+  private readonly subIds = {
     devices: 'sub-devices',
     commands: 'sub-commands',
     state: 'sub-state',
@@ -251,8 +253,19 @@ export class StompConnectClient {
     void this.openSocket();
   }
 
+  updateIdentityName(name: string): void {
+    if (!this.identity || !name.trim() || this.identity.name === name.trim()) {
+      return;
+    }
+    this.identity = { ...this.identity, name: name.trim() };
+    if (this.isConnected()) {
+      this.registerSelf();
+    }
+  }
+
   stop(): void {
     this.shouldStayConnected = false;
+    this.openGeneration += 1;
     this.clearReconnectTimer();
     this.clearHeartbeatTimer();
     this.clearPostConnectTimers();
@@ -267,7 +280,7 @@ export class StompConnectClient {
     if (this.isConnected()) {
       this.sendHeartbeat();
       this.registerSelf();
-      void this.fetchDevicesRestFallback();
+      void this.fetchStateSnapshot();
       return;
     }
     this.reconnectAttempts = 0;
@@ -275,29 +288,29 @@ export class StompConnectClient {
     void this.openSocket();
   }
 
-  refreshDevicesSnapshot(): void {
+  refreshState(): void {
     if (!this.shouldStayConnected || !this.identity) {
       return;
     }
     if (this.isConnected()) {
-      this.registerSelf();
+      this.sendHeartbeat();
     } else {
       this.reconnectNow();
     }
-    void this.fetchDevicesRestFallback();
+    void this.fetchStateSnapshot();
   }
 
   sendCommand(
-    targetDeviceId: string,
     action: ConnectCommandAction,
-    payload: Record<string, unknown> = {}
+    payload: Record<string, unknown> = {},
+    targetDeviceId?: string | null
   ): boolean {
     if (!this.identity) {
       return false;
     }
     const msg: ConnectCommandMessage = {
       fromDeviceId: this.identity.deviceId,
-      targetDeviceId,
+      targetDeviceId: targetDeviceId ?? undefined,
       action,
       payload,
       timestamp: Date.now(),
@@ -307,38 +320,46 @@ export class StompConnectClient {
 
   transferPlayback(
     targetDeviceId: string,
-    snapshot: Omit<PlaybackStateSnapshot, 'deviceId'>
+    snapshot?: ConnectStateUpdatePayload | null
   ): boolean {
-    return this.sendCommand(targetDeviceId, 'TRANSFER_PLAYBACK', {
-      currentTrack: snapshot.currentTrack,
-      positionMs: Math.max(0, Math.round(snapshot.positionMs)),
-      durationMs: Math.max(0, Math.round(snapshot.durationMs)),
-      isPlaying: snapshot.isPlaying,
-      volume: snapshot.volume,
-      queue: snapshot.queue,
-      currentIndex: snapshot.currentIndex ?? 0,
-      repeatMode: snapshot.repeatMode ?? 'OFF',
-      shuffle: Boolean(snapshot.shuffle),
-      autoplayEnabled: snapshot.autoplayEnabled ?? true,
-    });
+    const payload: Record<string, unknown> = { targetDeviceId };
+    if (snapshot) {
+      if (snapshot.queue) payload.queue = snapshot.queue;
+      if (typeof snapshot.currentIndex === 'number') payload.currentIndex = snapshot.currentIndex;
+      if (snapshot.currentTrackId !== undefined) payload.currentTrackId = snapshot.currentTrackId;
+      if (snapshot.currentTrack !== undefined) payload.currentTrack = snapshot.currentTrack;
+      payload.positionMs = Math.max(0, Math.round(snapshot.positionMs));
+      payload.durationMs = Math.max(0, Math.round(snapshot.durationMs));
+      payload.isPlaying = snapshot.isPlaying;
+      payload.volume = snapshot.volume;
+      if (snapshot.repeatMode) payload.repeatMode = snapshot.repeatMode;
+      if (typeof snapshot.shuffle === 'boolean') payload.shuffle = snapshot.shuffle;
+      if (typeof snapshot.autoplayEnabled === 'boolean') {
+        payload.autoplayEnabled = snapshot.autoplayEnabled;
+      }
+    }
+    return this.sendCommand('TRANSFER_PLAYBACK', payload, targetDeviceId);
   }
 
-  publishPlaybackState(state: Omit<PlaybackStateSnapshot, 'deviceId'>): boolean {
+  publishState(state: ConnectStateUpdatePayload): boolean {
     if (!this.identity) {
       return false;
     }
-    const payload: PlaybackStateSnapshot = {
-      ...state,
+    return this.sendStompJson('/app/connect/state', {
       deviceId: this.identity.deviceId,
+      queue: state.queue,
+      currentIndex: state.currentIndex,
+      currentTrackId: state.currentTrackId ?? state.currentTrack?.id ?? null,
+      currentTrack: state.currentTrack,
       positionMs: Math.max(0, Math.round(state.positionMs)),
       durationMs: Math.max(0, Math.round(state.durationMs)),
+      isPlaying: state.isPlaying,
+      volume: Math.max(0, Math.min(1, state.volume)),
+      repeatMode: state.repeatMode ?? 'OFF',
+      shuffle: Boolean(state.shuffle),
+      autoplayEnabled: state.autoplayEnabled ?? true,
       updatedAt: Date.now(),
-    };
-    return this.sendStompJson('/app/connect/state', payload);
-  }
-
-  trustDevice(deviceId: string, trusted = true): boolean {
-    return this.sendStompJson('/app/connect/trust', { deviceId, trusted });
+    });
   }
 
   sendHeartbeat(): void {
@@ -354,9 +375,8 @@ export class StompConnectClient {
       this.sendStompJson('/app/connect/heartbeat', {
         deviceId: this.identity.deviceId,
       });
-      void this.fetchDevicesRestFallback();
     } catch {
-      // Socket close handler will schedule reconnect
+      // Socket close handler will trigger reconnect
     }
   }
 
@@ -365,15 +385,23 @@ export class StompConnectClient {
       return;
     }
 
+    const myGen = ++this.openGeneration;
     this.teardownSocket(false);
     this.clearPostConnectTimers();
     this.setStatus('connecting');
 
-    // Proactively hit REST `/connect/devices` so expired access tokens (15m TTL) are automatically
-    // refreshed via SonusApiClient single-flight refresh before opening the STOMP WebSocket.
-    await this.fetchDevicesRestFallback();
+    // Proactively fetch REST `/api/v1/connect/state`:
+    // 1. Hydrates current session & online devices immediately on startup.
+    // 2. Automatically triggers SonusApiClient single-flight JWT refresh if access token expired.
+    await this.fetchStateSnapshot();
+    if (!this.shouldStayConnected || myGen !== this.openGeneration) {
+      return;
+    }
 
     const tokens = await this.apiClient.getStoredTokens();
+    if (!this.shouldStayConnected || myGen !== this.openGeneration) {
+      return;
+    }
     if (!tokens?.accessToken) {
       this.setStatus('disconnected');
       this.scheduleReconnect();
@@ -387,7 +415,7 @@ export class StompConnectClient {
       try {
         ws.binaryType = 'arraybuffer';
       } catch {
-        // Ignore if runtime does not allow setting binaryType
+        // Ignore if runtime forbids setting binaryType
       }
     } catch {
       this.setStatus('disconnected');
@@ -438,7 +466,7 @@ export class StompConnectClient {
     };
 
     ws.onerror = () => {
-      // Let onclose drive reconnect
+      // onclose handles reconnect with backoff
     };
 
     ws.onclose = () => {
@@ -461,22 +489,15 @@ export class StompConnectClient {
         this.setStatus('connected');
         this.subscribeAll();
         this.startHeartbeatTimer();
-        // Wait briefly so Spring's multi-threaded clientInboundChannel registers SUBSCRIBE
-        // before /app/connect/register triggers broadcastDevices().
+        // Wait briefly so Spring's clientInboundChannel registers SUBSCRIBE before
+        // /app/connect/register triggers broadcastDevices() & broadcastState().
         this.clearPostConnectTimers();
         this.postConnectTimers.push(
           setTimeout(() => {
             if (this.isConnected()) {
               this.registerSelf();
             }
-          }, 200)
-        );
-        this.postConnectTimers.push(
-          setTimeout(() => {
-            if (this.shouldStayConnected) {
-              void this.fetchDevicesRestFallback();
-            }
-          }, 700)
+          }, 150)
         );
         break;
       }
@@ -493,7 +514,7 @@ export class StompConnectClient {
             subscription === this.subIds.devices ||
             destination.includes('/queue/connect/devices')
           ) {
-            this.callbacks.onDevicesSnapshot?.(parsed as SessionDevicesSnapshot);
+            this.callbacks.onDevicesMessage?.(parsed as ConnectDevicesMessage);
           } else if (
             subscription === this.subIds.commands ||
             destination.includes('/queue/connect/commands')
@@ -503,7 +524,7 @@ export class StompConnectClient {
             subscription === this.subIds.state ||
             destination.includes('/queue/connect/state')
           ) {
-            this.callbacks.onPlaybackState?.(parsed as PlaybackStateSnapshot);
+            this.callbacks.onSessionState?.(parsed as ConnectSessionState);
           }
         } catch {
           // Ignore malformed JSON frames
@@ -539,22 +560,15 @@ export class StompConnectClient {
     });
   }
 
-  private async fetchDevicesRestFallback(): Promise<void> {
+  private async fetchStateSnapshot(): Promise<void> {
     try {
-      const snapshot = await this.apiClient.getConnectDevices();
-      if (snapshot && Array.isArray(snapshot.devices)) {
-        this.callbacks.onDevicesSnapshot?.(snapshot);
+      const response = await this.apiClient.getConnectState();
+      if (response) {
+        this.callbacks.onInitialState?.(response);
       }
     } catch {
       // Non-fatal while offline or server restarting
     }
-  }
-
-  private clearPostConnectTimers(): void {
-    for (const t of this.postConnectTimers) {
-      clearTimeout(t);
-    }
-    this.postConnectTimers = [];
   }
 
   private registerSelf(): void {
@@ -563,11 +577,9 @@ export class StompConnectClient {
     }
     this.sendStompJson('/app/connect/register', {
       deviceId: this.identity.deviceId,
-      deviceName: this.identity.deviceName,
+      name: this.identity.name,
       type: this.identity.type,
       platform: this.identity.platform,
-      capabilities: this.identity.capabilities ?? ['audio'],
-      trustedDeviceIds: this.identity.trustedDeviceIds ?? [],
     });
   }
 
@@ -604,6 +616,13 @@ export class StompConnectClient {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+  }
+
+  private clearPostConnectTimers(): void {
+    for (const t of this.postConnectTimers) {
+      clearTimeout(t);
+    }
+    this.postConnectTimers = [];
   }
 
   private scheduleReconnect(): void {

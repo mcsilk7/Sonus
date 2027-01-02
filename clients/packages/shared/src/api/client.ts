@@ -1,4 +1,4 @@
-import type { SessionDevicesSnapshot } from '../connect/types';
+import type { ConnectDevicesMessage, ConnectStateResponse } from '../connect/types';
 import type {
   AlbumDetailResponse,
   ApiErrorPayload,
@@ -242,15 +242,12 @@ export class SonusApiClient {
     });
   }
 
-  async getConnectDevices(): Promise<SessionDevicesSnapshot> {
-    return this.request<SessionDevicesSnapshot>('/connect/devices');
+  async getConnectState(): Promise<ConnectStateResponse> {
+    return this.request<ConnectStateResponse>('/connect/state');
   }
 
-  async trustConnectDevice(deviceId: string, trusted = true): Promise<SessionDevicesSnapshot> {
-    return this.request<SessionDevicesSnapshot>('/connect/trust', {
-      method: 'POST',
-      body: JSON.stringify({ deviceId, trusted }),
-    });
+  async getConnectDevices(): Promise<ConnectDevicesMessage> {
+    return this.request<ConnectDevicesMessage>('/connect/devices');
   }
 
   // ---------------------------------------------------------------------------

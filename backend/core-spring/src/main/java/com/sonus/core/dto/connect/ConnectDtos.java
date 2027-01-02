@@ -1,5 +1,7 @@
 package com.sonus.core.dto.connect;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -10,40 +12,33 @@ public final class ConnectDtos {
     private ConnectDtos() {
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record ConnectDeviceDto(
             String deviceId,
-            String deviceName,
+            String name,
             ConnectDeviceType type,
             String platform,
-            boolean isOnline,
             boolean isActive,
-            boolean trusted,
-            long lastSeenAt,
-            List<String> capabilities
+            long lastSeenAt
     ) {
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record RegisterDeviceRequest(
             String deviceId,
-            String deviceName,
+            @JsonAlias("deviceName") String name,
             ConnectDeviceType type,
-            String platform,
-            List<String> capabilities,
-            List<String> trustedDeviceIds
+            String platform
     ) {
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record HeartbeatRequest(
             String deviceId
     ) {
     }
 
-    public record TrustDeviceRequest(
-            String deviceId,
-            boolean trusted
-    ) {
-    }
-
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record ConnectCommandMessage(
             String fromDeviceId,
             String targetDeviceId,
@@ -53,16 +48,17 @@ public final class ConnectDtos {
     ) {
     }
 
-    public record PlaybackStateUpdateMessage(
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record StateUpdateRequest(
             String deviceId,
-            Boolean isActive,
-            boolean isPlaying,
-            Map<String, Object> currentTrack,
-            long positionMs,
-            long durationMs,
-            double volume,
             List<Map<String, Object>> queue,
             Integer currentIndex,
+            String currentTrackId,
+            Map<String, Object> currentTrack,
+            Long positionMs,
+            Long durationMs,
+            Boolean isPlaying,
+            Double volume,
             String repeatMode,
             Boolean shuffle,
             Boolean autoplayEnabled,
@@ -70,23 +66,55 @@ public final class ConnectDtos {
     ) {
     }
 
-    public record SessionDevicesSnapshot(
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ConnectSessionStateDto(
             UUID userId,
             String activeDeviceId,
-            List<ConnectDeviceDto> devices,
-            List<String> trustedDeviceIds,
-            PlaybackStateUpdateMessage playbackState,
+            List<Map<String, Object>> queue,
+            int currentIndex,
+            String currentTrackId,
+            Map<String, Object> currentTrack,
+            long positionMs,
+            long durationMs,
+            boolean isPlaying,
+            double volume,
+            String repeatMode,
+            boolean shuffle,
+            boolean autoplayEnabled,
             long updatedAt
     ) {
-        public static SessionDevicesSnapshot empty(UUID userId) {
-            return new SessionDevicesSnapshot(
+        public static ConnectSessionStateDto empty(UUID userId) {
+            return new ConnectSessionStateDto(
                     userId,
                     null,
                     List.of(),
-                    List.of(),
+                    0,
                     null,
+                    null,
+                    0L,
+                    0L,
+                    false,
+                    0.85,
+                    "OFF",
+                    false,
+                    true,
                     Instant.now().toEpochMilli()
             );
         }
+    }
+
+    public record ConnectDevicesMessage(
+            UUID userId,
+            String activeDeviceId,
+            List<ConnectDeviceDto> devices,
+            long updatedAt
+    ) {
+    }
+
+    public record ConnectStateResponse(
+            ConnectSessionStateDto session,
+            List<ConnectDeviceDto> devices,
+            long updatedAt
+    ) {
     }
 }

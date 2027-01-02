@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createConnectStore,
+  connectStore,
+  generateDeviceUuid,
   StompConnectClient,
   type ConnectCommandAction,
   type ConnectCommandMessage,
   type ConnectDevice,
-  type ConnectState,
-  type PlaybackStateSnapshot,
+  type ConnectSessionState,
+  type ConnectStateUpdatePayload,
+  type ConnectStoreState,
   type RepeatMode,
   type Track,
 } from '@sonus/shared';
@@ -16,15 +18,12 @@ import {
   scheduleSeekAfterTrackLoad,
 } from '../lib/audioBridge';
 import { apiClient, playerStore, useOfflineStore, usePlayerStore } from '../lib/sonus';
-import type { DesktopCastDeviceRaw, DesktopCastStatusPayload } from '../vite-env';
 
-const DEVICE_ID_KEY = 'sonus.desktop.connect.deviceId';
-const TRUSTED_DEVICES_KEY = 'sonus.desktop.connect.trustedDevices';
+const DEVICE_ID_KEY = 'sonus.desktop.connect.deviceId.v2';
+const PERIODIC_SYNC_INTERVAL_MS = 10_000;
 
-export const desktopConnectStore = createConnectStore();
-
-export function useDesktopConnectStore<T>(selector: (state: ConnectState) => T): T {
-  return useStore(desktopConnectStore, selector);
+export function useConnectStore<T>(selector: (state: ConnectStoreState) => T): T {
+  return useStore(connectStore, selector);
 }
 
 function getOrCreateDesktopDeviceId(): string {
@@ -33,94 +32,46 @@ function getOrCreateDesktopDeviceId(): string {
     if (existing && existing.trim().length > 0) {
       return existing.trim();
     }
-    const generated = `desktop-${Date.now().toString(36)}-${Math.random()
-      .toString(36)
-      .slice(2, 8)}`;
+    const generated = generateDeviceUuid();
     window.localStorage.setItem(DEVICE_ID_KEY, generated);
     return generated;
   } catch {
-    return `desktop-${Date.now().toString(36)}`;
+    return generateDeviceUuid();
   }
 }
 
-function loadTrustedDeviceIds(): string[] {
-  try {
-    const raw = window.localStorage.getItem(TRUSTED_DEVICES_KEY);
-    if (!raw) {
-      return [];
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveTrustedDeviceIds(ids: string[]): void {
-  try {
-    window.localStorage.setItem(TRUSTED_DEVICES_KEY, JSON.stringify(ids));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function getDesktopDeviceName(): string {
-  const host = window.sonusDesktop?.hostname?.trim();
-  if (host) {
-    return `${host} · Komputer`;
-  }
-  return 'Komputer';
-}
-
-function mapRawCastDevice(raw: DesktopCastDeviceRaw): ConnectDevice {
-  return {
-    deviceId: raw.id,
-    deviceName: raw.name,
-    type: raw.kind === 'chromecast' ? 'CHROMECAST' : 'DLNA',
-    platform: raw.kind,
-    isOnline: true,
-    isActive: false,
-    lastSeenAt: Date.now(),
-    host: raw.host,
-    port: raw.port,
-    model: raw.model,
-    location: raw.location,
-  };
-}
-
-function buildLocalPlaybackSnapshot(isActive: boolean): Omit<PlaybackStateSnapshot, 'deviceId'> {
+function buildLocalStatePayload(overridePosMs?: number): ConnectStateUpdatePayload {
   const s = playerStore.getState();
   return {
-    isActive,
-    isPlaying: s.isPlaying,
-    currentTrack: s.currentTrack,
-    positionMs: Math.round(s.positionMs),
-    durationMs: Math.round(s.durationMs || s.currentTrack?.durationMs || 0),
-    volume: s.isMuted ? 0 : s.volume,
     queue: s.queue,
     currentIndex: s.currentIndex,
+    currentTrackId: s.currentTrack?.id ?? null,
+    currentTrack: s.currentTrack,
+    positionMs: Math.max(0, Math.round(overridePosMs ?? s.positionMs)),
+    durationMs: Math.max(0, Math.round(s.durationMs || s.currentTrack?.durationMs || 0)),
+    isPlaying: s.isPlaying,
+    volume: s.isMuted ? 0 : s.volume,
     repeatMode: s.repeatMode,
     shuffle: s.shuffle,
     autoplayEnabled: s.autoplayEnabled,
-    updatedAt: Date.now(),
   };
 }
 
 export interface SonusConnectController {
   devices: ConnectDevice[];
   activeDevice: ConnectDevice | null;
-  activeCastDevice: ConnectDevice | null;
+  isActiveDevice: boolean;
   isRemoteMode: boolean;
   isConnected: boolean;
-  remotePlaybackState: PlaybackStateSnapshot | null;
+  remotePlaybackState: ConnectSessionState | null;
   selectDevice: (device: ConnectDevice) => Promise<void>;
   refreshDevices: () => Promise<void>;
   sendRemoteCommand: (
     action: ConnectCommandAction,
     payload?: Record<string, unknown>
   ) => Promise<void>;
-  stopCasting: () => Promise<void>;
   reclaimToThisDevice: () => Promise<void>;
+  publishLocalSeek: (positionMs: number) => void;
 }
 
 export function useSonusConnect(
@@ -128,35 +79,58 @@ export function useSonusConnect(
   userId: string | null,
   onNotify: (message: string) => void
 ): SonusConnectController {
-  const castBridge = typeof window !== 'undefined' ? window.sonusDesktop?.cast : undefined;
   const isOnline = useOfflineStore((s) => s.isOnline);
   const manualOfflineMode = useOfflineStore((s) => s.manualOfflineMode);
 
   const clientRef = useRef<StompConnectClient | null>(null);
-  const lastCastDispatchRef = useRef<{ deviceId: string; trackId: string; at: number } | null>(null);
   const notifyRef = useRef(onNotify);
   notifyRef.current = onNotify;
 
-  const [selfDeviceId] = useState(() => getOrCreateDesktopDeviceId());
-  const selfDeviceNameRef = useRef(getDesktopDeviceName());
+  const [myDeviceId] = useState(() => getOrCreateDesktopDeviceId());
+  const deviceNameRef = useRef('Komputer');
+  const platform = typeof window !== 'undefined' ? window.sonusDesktop?.platform || 'web' : 'web';
 
-  const storeSelfDeviceId = useDesktopConnectStore((s) => s.selfDeviceId);
-  const connectionStatus = useDesktopConnectStore((s) => s.connectionStatus);
-  const sonusDevices = useDesktopConnectStore((s) => s.sonusDevices);
-  const localCastDevices = useDesktopConnectStore((s) => s.localCastDevices);
-  const activeDeviceId = useDesktopConnectStore((s) => s.activeDeviceId);
-  const activeCastDevice = useDesktopConnectStore((s) => s.activeCastDevice);
-  const remotePlaybackState = useDesktopConnectStore((s) => s.remotePlaybackState);
+  const storeDeviceId = useConnectStore((s) => s.myDeviceId);
+  const connectionStatus = useConnectStore((s) => s.connectionStatus);
+  const rawDevices = useConnectStore((s) => s.devices);
+  const activeDeviceId = useConnectStore((s) => s.activeDeviceId);
+  const isActiveDevice = useConnectStore((s) => s.isActiveDevice);
+  const isRemoteControlling = useConnectStore((s) => s.isRemoteControlling);
+  const remoteState = useConnectStore((s) => s.remoteState);
 
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const currentTrackId = usePlayerStore((s) => s.currentTrack?.id ?? null);
+  const currentIndex = usePlayerStore((s) => s.currentIndex);
   const volume = usePlayerStore((s) => s.volume);
   const isMuted = usePlayerStore((s) => s.isMuted);
   const queueLength = usePlayerStore((s) => s.queue.length);
+  const repeatMode = usePlayerStore((s) => s.repeatMode);
+  const shuffle = usePlayerStore((s) => s.shuffle);
+  const autoplayEnabled = usePlayerStore((s) => s.autoplayEnabled);
+
+  // Resolve OS hostname via Electron preload IPC (sandbox-safe)
+  useEffect(() => {
+    const getInfo = window.sonusDesktop?.getDeviceInfo;
+    if (!getInfo) {
+      return;
+    }
+    void getInfo()
+      .then((info) => {
+        const host = info?.hostname?.trim();
+        if (host) {
+          deviceNameRef.current = `${host} · Komputer`;
+          connectStore
+            .getState()
+            .setIdentity(myDeviceId, deviceNameRef.current, 'DESKTOP', info.platform || platform);
+          clientRef.current?.updateIdentityName(deviceNameRef.current);
+        }
+      })
+      .catch(() => {});
+  }, [myDeviceId, platform]);
 
   const handleIncomingCommand = useCallback(
     async (cmd: ConnectCommandMessage) => {
-      if (cmd.targetDeviceId && cmd.targetDeviceId !== selfDeviceId) {
+      if (cmd.targetDeviceId && cmd.targetDeviceId !== myDeviceId) {
         return;
       }
 
@@ -164,142 +138,166 @@ export function useSonusConnect(
       const store = playerStore.getState();
 
       switch (cmd.action) {
-        case 'TRANSFER_PLAYBACK': {
-          // Stop any active local Cast session first
-          if (desktopConnectStore.getState().activeCastDevice && castBridge) {
-            await castBridge.stop().catch(() => {});
-            desktopConnectStore.getState().setActiveCastDevice(null);
+        case 'PAUSE_LOCAL': {
+          store.setIsPlaying(false);
+          if (typeof payload.newActiveDeviceId === 'string') {
+            connectStore.getState().setActiveDeviceId(payload.newActiveDeviceId);
           }
+          break;
+        }
 
+        case 'LOAD_STATE': {
           const queue = Array.isArray(payload.queue) ? (payload.queue as Track[]) : [];
           const track = (payload.currentTrack as Track | null) ?? null;
-          const currentIndex =
+          const currentIdx =
             typeof payload.currentIndex === 'number' ? payload.currentIndex : 0;
           const positionMs =
-            typeof payload.positionMs === 'number' ? Math.max(0, payload.positionMs) : 0;
+            typeof payload.positionMs === 'number' ? Math.max(0, Math.round(payload.positionMs)) : 0;
           const shouldPlay = payload.isPlaying !== false;
 
           if (typeof payload.volume === 'number') {
-            store.setVolume(payload.volume);
+            store.setVolume(Math.max(0, Math.min(1, payload.volume)));
           }
           if (typeof payload.repeatMode === 'string') {
             playerStore.setState({ repeatMode: payload.repeatMode as RepeatMode });
           }
+          if (typeof payload.shuffle === 'boolean') {
+            playerStore.setState({ shuffle: payload.shuffle });
+          }
+          if (typeof payload.autoplayEnabled === 'boolean') {
+            playerStore.setState({ autoplayEnabled: payload.autoplayEnabled });
+          }
 
-          desktopConnectStore.getState().setActiveDeviceId(selfDeviceId);
+          connectStore.getState().setActiveDeviceId(myDeviceId);
 
-          if (track) {
-            const targetQueue = queue.length > 0 ? queue : [track];
-            const idx = Math.max(
-              0,
-              targetQueue.findIndex((t) => t.id === track.id) !== -1
-                ? targetQueue.findIndex((t) => t.id === track.id)
-                : currentIndex
+          let resolvedTrack = track;
+          if (!resolvedTrack && typeof payload.currentTrackId === 'string') {
+            resolvedTrack =
+              queue.find((t) => t.id === payload.currentTrackId) ??
+              (await apiClient.getTrack(payload.currentTrackId).catch(() => null));
+          }
+
+          const targetQueue = queue.length > 0 ? queue : resolvedTrack ? [resolvedTrack] : [];
+          if (targetQueue.length > 0) {
+            const foundIdx = resolvedTrack
+              ? targetQueue.findIndex((t) => t.id === resolvedTrack!.id)
+              : -1;
+            const safeIdx = Math.min(
+              Math.max(0, foundIdx >= 0 ? foundIdx : currentIdx),
+              targetQueue.length - 1
             );
-            if (positionMs > 0) {
-              scheduleSeekAfterTrackLoad(positionMs);
-            }
-            await store.playQueue(targetQueue, idx);
-            if (!shouldPlay) {
-              store.setIsPlaying(false);
+            const targetTrack = targetQueue[safeIdx];
+
+            if (store.currentTrack?.id === targetTrack.id && store.resolvedAudioUrl) {
+              playerStore.setState({ queue: targetQueue, currentIndex: safeIdx });
+              if (positionMs > 0) {
+                requestImmediateAudioSeek(positionMs);
+              }
+              store.setIsPlaying(shouldPlay);
+            } else {
+              if (positionMs > 0) {
+                scheduleSeekAfterTrackLoad(positionMs);
+              }
+              await store.playQueue(targetQueue, safeIdx);
+              if (!shouldPlay) {
+                store.setIsPlaying(false);
+              }
             }
           }
-          clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(true));
+
+          clientRef.current?.publishState(buildLocalStatePayload(positionMs));
           break;
         }
-        case 'PLAY_TRACK': {
-          const track = payload.track as Track | undefined;
-          const trackId = typeof payload.trackId === 'string' ? payload.trackId : track?.id;
-          const positionMs =
+
+        case 'PLAY': {
+          store.setIsPlaying(true);
+          clientRef.current?.publishState(buildLocalStatePayload());
+          break;
+        }
+
+        case 'PAUSE': {
+          store.setIsPlaying(false);
+          clientRef.current?.publishState(buildLocalStatePayload());
+          break;
+        }
+
+        case 'SEEK': {
+          const pos = typeof payload.positionMs === 'number' ? Math.max(0, payload.positionMs) : 0;
+          requestImmediateAudioSeek(pos);
+          clientRef.current?.publishState(buildLocalStatePayload(pos));
+          break;
+        }
+
+        case 'NEXT': {
+          await store.nextTrack(true);
+          clientRef.current?.publishState(buildLocalStatePayload(0));
+          break;
+        }
+
+        case 'PREV': {
+          await store.previousTrack();
+          clientRef.current?.publishState(buildLocalStatePayload(0));
+          break;
+        }
+
+        case 'SET_VOLUME': {
+          if (typeof payload.volume === 'number') {
+            store.setVolume(Math.max(0, Math.min(1, payload.volume)));
+            clientRef.current?.publishState(buildLocalStatePayload());
+          }
+          break;
+        }
+
+        case 'SET_QUEUE': {
+          const queue = Array.isArray(payload.queue) ? (payload.queue as Track[]) : [];
+          const track = (payload.currentTrack as Track | undefined) ?? undefined;
+          const trackId =
+            typeof payload.currentTrackId === 'string'
+              ? payload.currentTrackId
+              : typeof payload.trackId === 'string'
+                ? payload.trackId
+                : track?.id;
+          const posMs =
             typeof payload.positionMs === 'number' ? Math.max(0, payload.positionMs) : 0;
-          const queue = Array.isArray(payload.queue) ? (payload.queue as Track[]) : undefined;
+          const idx = typeof payload.currentIndex === 'number' ? payload.currentIndex : 0;
 
-          desktopConnectStore.getState().setActiveDeviceId(selfDeviceId);
-
-          if (track) {
-            const targetQueue = queue && queue.length > 0 ? queue : [track];
-            const idx = Math.max(0, targetQueue.findIndex((t) => t.id === track.id));
-            if (positionMs > 0) {
-              scheduleSeekAfterTrackLoad(positionMs);
+          if (queue.length > 0) {
+            const safeIdx = Math.min(Math.max(0, idx), queue.length - 1);
+            if (posMs > 0) {
+              scheduleSeekAfterTrackLoad(posMs);
             }
-            await store.playQueue(targetQueue, idx);
+            await store.playQueue(queue, safeIdx);
+          } else if (track) {
+            if (posMs > 0) {
+              scheduleSeekAfterTrackLoad(posMs);
+            }
+            await store.playTrack(track, [track]);
           } else if (trackId) {
             const fetched = await apiClient.getTrack(trackId).catch(() => null);
             if (fetched) {
-              if (positionMs > 0) {
-                scheduleSeekAfterTrackLoad(positionMs);
+              if (posMs > 0) {
+                scheduleSeekAfterTrackLoad(posMs);
               }
               await store.playTrack(fetched, [fetched]);
             }
           }
-          clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(true));
+          clientRef.current?.publishState(buildLocalStatePayload(posMs));
           break;
         }
-        case 'PAUSE': {
-          store.setIsPlaying(false);
-          if (payload.reason === 'TRANSFERRED_TO_ANOTHER_DEVICE') {
-            const newActive =
-              typeof payload.newActiveDeviceId === 'string'
-                ? payload.newActiveDeviceId
-                : null;
-            if (newActive) {
-              desktopConnectStore.getState().setActiveDeviceId(newActive);
-            }
-          }
-          clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(false));
-          break;
-        }
-        case 'RESUME': {
-          store.setIsPlaying(true);
-          clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(true));
-          break;
-        }
-        case 'SEEK': {
-          const pos = typeof payload.positionMs === 'number' ? Math.max(0, payload.positionMs) : 0;
-          requestImmediateAudioSeek(pos);
-          clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(true));
-          break;
-        }
-        case 'NEXT': {
-          await store.nextTrack();
-          clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(true));
-          break;
-        }
-        case 'PREV': {
-          await store.previousTrack();
-          clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(true));
-          break;
-        }
-        case 'SET_VOLUME': {
-          if (typeof payload.volume === 'number') {
-            store.setVolume(Math.max(0, Math.min(1, payload.volume)));
-            clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(true));
-          }
-          break;
-        }
-        case 'SYNC_QUEUE': {
-          if (Array.isArray(payload.queue)) {
-            const queue = payload.queue as Track[];
-            const currentIndex =
-              typeof payload.currentIndex === 'number' ? payload.currentIndex : 0;
-            playerStore.setState({ queue, currentIndex });
-          }
-          break;
-        }
+
         default:
           break;
       }
     },
-    [castBridge, selfDeviceId]
+    [myDeviceId]
   );
 
-  // Start / stop STOMP Connect client based on auth & online state
+  // Start / stop STOMP Connect 2.0 client based on auth & online state
   useEffect(() => {
-    desktopConnectStore
-      .getState()
-      .setSelfIdentity(selfDeviceId, selfDeviceNameRef.current, 'SONUS_DESKTOP');
+    connectStore.getState().setIdentity(myDeviceId, deviceNameRef.current, 'DESKTOP', platform);
 
     if (!isAuthenticated || !userId || !isOnline || manualOfflineMode) {
+      connectStore.getState().attachClient(null);
       clientRef.current?.stop();
       clientRef.current = null;
       return;
@@ -307,30 +305,29 @@ export function useSonusConnect(
 
     const client = new StompConnectClient(apiClient, {
       onStatusChange: (status) => {
-        desktopConnectStore.getState().setConnectionStatus(status);
+        connectStore.getState().setConnectionStatus(status);
       },
-      onDevicesSnapshot: (snapshot) => {
-        if (snapshot.trustedDeviceIds?.length) {
-          saveTrustedDeviceIds(snapshot.trustedDeviceIds);
-        }
-        desktopConnectStore.getState().applySessionSnapshot(snapshot);
+      onInitialState: (response) => {
+        connectStore.getState().applyConnectStateResponse(response);
+      },
+      onDevicesMessage: (message) => {
+        connectStore.getState().applyDevicesMessage(message);
+      },
+      onSessionState: (session) => {
+        connectStore.getState().applySessionState(session);
       },
       onCommand: (cmd) => {
         void handleIncomingCommand(cmd);
       },
-      onPlaybackState: (state) => {
-        desktopConnectStore.getState().applyRemotePlaybackState(state);
-      },
     });
 
     clientRef.current = client;
+    connectStore.getState().attachClient(client);
     client.start({
-      deviceId: selfDeviceId,
-      deviceName: selfDeviceNameRef.current,
-      type: 'SONUS_DESKTOP',
-      platform: window.sonusDesktop?.platform || 'web',
-      capabilities: ['audio', 'cast'],
-      trustedDeviceIds: loadTrustedDeviceIds(),
+      deviceId: myDeviceId,
+      name: deviceNameRef.current,
+      type: 'DESKTOP',
+      platform,
     });
 
     const handleWake = () => {
@@ -342,405 +339,122 @@ export function useSonusConnect(
     return () => {
       window.removeEventListener('focus', handleWake);
       window.removeEventListener('online', handleWake);
+      connectStore.getState().attachClient(null);
       client.stop();
       if (clientRef.current === client) {
         clientRef.current = null;
       }
     };
-  }, [handleIncomingCommand, isAuthenticated, isOnline, manualOfflineMode, selfDeviceId, userId]);
+  }, [handleIncomingCommand, isAuthenticated, isOnline, manualOfflineMode, myDeviceId, platform, userId]);
 
-  const castTrackToTv = useCallback(
-    async (
-      device: ConnectDevice,
-      track: Track,
-      positionMs: number,
-      allowDuplicate = false
-    ) => {
-      if (!castBridge) {
-        notifyRef.current('Przesyłanie na TV jest dostępne w aplikacji desktopowej Electron.');
-        return;
-      }
-      const now = Date.now();
-      const prevDispatch = lastCastDispatchRef.current;
-      if (
-        !allowDuplicate &&
-        prevDispatch &&
-        prevDispatch.deviceId === device.deviceId &&
-        prevDispatch.trackId === track.id &&
-        now - prevDispatch.at < 1500
-      ) {
-        return;
-      }
-      lastCastDispatchRef.current = { deviceId: device.deviceId, trackId: track.id, at: now };
-      try {
-        let castUrl: string;
-        let title = track.title;
-        let artist = track.artist;
-        let coverUrl: string | null = track.coverUrl ?? null;
-        let mimeType: string | null = 'audio/mpeg';
-        let durationMs = track.durationMs ?? 0;
-        let authToken: string | null = null;
-
-        try {
-          const castInfo = await apiClient.createCastUrl(track.id, 'mp3');
-          castUrl = castInfo.castUrl;
-          title = castInfo.title;
-          artist = castInfo.artist;
-          coverUrl = castInfo.coverUrl;
-          mimeType = castInfo.mimeType;
-          durationMs = castInfo.durationMs || durationMs;
-        } catch {
-          // Fallback if backend server hasn't been updated with /cast-url yet
-          const playback = await apiClient.resolvePlayback(track.id);
-          castUrl = apiClient.resolveAudioSourceUrl(playback);
-          mimeType = playback.mimeType || 'audio/mpeg';
-          if (playback.mode !== 'PRESIGNED_URL') {
-            const tokens = await apiClient.getStoredTokens();
-            authToken = tokens?.accessToken ?? null;
-          }
-        }
-
-        playerStore.getState().setIsPlaying(false);
-        await castBridge.play(device.deviceId, {
-          url: castUrl,
-          title,
-          artist,
-          album: track.album ?? null,
-          coverUrl,
-          mimeType,
-          durationMs,
-          positionMs,
-          authToken,
-        });
-        desktopConnectStore.getState().setActiveCastDevice(device);
-        const s = playerStore.getState();
-        desktopConnectStore.getState().applyRemotePlaybackState({
-          deviceId: device.deviceId,
-          isActive: true,
-          isPlaying: true,
-          currentTrack: track,
-          positionMs,
-          durationMs: durationMs || track.durationMs || 0,
-          volume: s.isMuted ? 0 : s.volume,
-          queue: s.queue,
-          currentIndex: s.currentIndex,
-          repeatMode: s.repeatMode,
-          shuffle: s.shuffle,
-          autoplayEnabled: s.autoplayEnabled,
-          updatedAt: Date.now(),
-        });
-        notifyRef.current(`Odtwarzanie na: ${device.deviceName}`);
-      } catch (err) {
-        notifyRef.current(
-          err instanceof Error ? err.message : `Nie udało się połączyć z ${device.deviceName}`
-        );
-      }
-    },
-    [castBridge]
-  );
-
-  // Subscribe to Electron local TV Cast discovery, live playback status & track-ended auto-advance
-  useEffect(() => {
-    if (!castBridge) {
-      return;
-    }
-    const applyPayload = (payload: DesktopCastStatusPayload | null) => {
-      if (!payload) {
-        return;
-      }
-      if (payload.hostname && payload.hostname.trim().length > 0) {
-        selfDeviceNameRef.current = `${payload.hostname.trim()} · Komputer`;
-      }
-      const mapped = payload.devices.map(mapRawCastDevice);
-      desktopConnectStore.getState().setLocalCastDevices(mapped);
-      const activeTv = payload.activeDevice ? mapRawCastDevice(payload.activeDevice) : null;
-      desktopConnectStore.getState().setActiveCastDevice(activeTv);
-
-      if (activeTv && payload.playback) {
-        const local = playerStore.getState();
-        desktopConnectStore.getState().applyRemotePlaybackState({
-          deviceId: activeTv.deviceId,
-          isActive: true,
-          isPlaying: payload.playback.isPlaying,
-          currentTrack: local.currentTrack,
-          positionMs: payload.playback.positionMs,
-          durationMs:
-            payload.playback.durationMs ||
-            local.durationMs ||
-            local.currentTrack?.durationMs ||
-            0,
-          volume: payload.playback.volume,
-          queue: local.queue,
-          currentIndex: local.currentIndex,
-          repeatMode: local.repeatMode,
-          shuffle: local.shuffle,
-          autoplayEnabled: local.autoplayEnabled,
-          updatedAt: payload.playback.updatedAt,
-        });
-      }
-    };
-
-    void castBridge.getStatus().then(applyPayload).catch(() => {});
-    const unsubStatus = castBridge.onStatusChanged(applyPayload);
-    const unsubEnded = castBridge.onTrackEnded(() => {
-      void (async () => {
-        const activeTv = desktopConnectStore.getState().activeCastDevice;
-        if (!activeTv) {
-          return;
-        }
-        const beforeTrack = playerStore.getState().currentTrack;
-        const repeat = playerStore.getState().repeatMode;
-
-        if (repeat === 'ONE' && beforeTrack) {
-          await castTrackToTv(activeTv, beforeTrack, 0, true);
-          return;
-        }
-
-        await playerStore.getState().handleTrackEnded();
-        const after = playerStore.getState();
-        // Keep local audio paused while advancing on TV
-        after.setIsPlaying(false);
-        if (after.currentTrack && after.currentTrack.id !== beforeTrack?.id) {
-          await castTrackToTv(activeTv, after.currentTrack, 0);
-        } else if (after.currentTrack && repeat === 'ALL') {
-          await castTrackToTv(activeTv, after.currentTrack, 0, true);
-        }
-      })();
-    });
-
-    return () => {
-      unsubStatus();
-      unsubEnded();
-    };
-  }, [castBridge, castTrackToTv]);
-
-  // Publish playback state immediately on state changes & every 1s while playing locally
+  // Publish state immediately on local playback changes & sync every 10s while playing (zero spam)
   useEffect(() => {
     const client = clientRef.current;
     if (!client || connectionStatus !== 'connected') {
       return;
     }
-    const isRemote = desktopConnectStore.getState().isRemoteMode();
-    if (isRemote) {
+    if (connectStore.getState().isRemoteControlling) {
       return;
     }
 
-    client.publishPlaybackState(buildLocalPlaybackSnapshot(isPlaying));
+    const hasTrack = Boolean(playerStore.getState().currentTrack);
+    if (hasTrack || connectStore.getState().activeDeviceId === myDeviceId) {
+      client.publishState(buildLocalStatePayload());
+    }
 
     if (!isPlaying) {
       return;
     }
     const timer = window.setInterval(() => {
-      if (!desktopConnectStore.getState().isRemoteMode()) {
-        client.publishPlaybackState(buildLocalPlaybackSnapshot(true));
+      if (!connectStore.getState().isRemoteControlling && playerStore.getState().isPlaying) {
+        client.publishState(buildLocalStatePayload());
       }
-    }, 1000);
+    }, PERIODIC_SYNC_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [connectionStatus, currentTrackId, isMuted, isPlaying, queueLength, volume]);
+  }, [
+    autoplayEnabled,
+    connectionStatus,
+    currentIndex,
+    currentTrackId,
+    isMuted,
+    isPlaying,
+    myDeviceId,
+    queueLength,
+    repeatMode,
+    shuffle,
+    volume,
+  ]);
 
-  const stopCasting = useCallback(async () => {
-    if (castBridge) {
-      await castBridge.stop().catch(() => {});
-    }
-    desktopConnectStore.getState().setActiveCastDevice(null);
-  }, [castBridge]);
-
-  const reclaimToThisDevice = useCallback(async () => {
-    const state = desktopConnectStore.getState();
-    if (state.activeCastDevice) {
-      const tvPosMs = state.remotePlaybackState?.positionMs ?? 0;
-      const tvWasPlaying = state.remotePlaybackState?.isPlaying !== false;
-      await stopCasting();
-      if (tvPosMs > 0) {
-        requestImmediateAudioSeek(tvPosMs);
-      }
-      playerStore.getState().setIsPlaying(tvWasPlaying);
-      notifyRef.current('Przełączono odtwarzanie na ten komputer');
+  const publishLocalSeek = useCallback((positionMs: number) => {
+    if (connectStore.getState().isRemoteControlling) {
       return;
     }
+    clientRef.current?.publishState(buildLocalStatePayload(positionMs));
+  }, []);
 
-    const remoteState = state.remotePlaybackState;
-    const remoteDeviceId = state.activeDeviceId;
-    if (remoteDeviceId && remoteDeviceId !== selfDeviceId) {
-      clientRef.current?.sendCommand(remoteDeviceId, 'PAUSE', {
-        reason: 'TRANSFERRED_TO_ANOTHER_DEVICE',
-        newActiveDeviceId: selfDeviceId,
-      });
+  const reclaimToThisDevice = useCallback(async () => {
+    const sent = connectStore.getState().transferPlayback(myDeviceId);
+    if (!sent) {
+      connectStore.getState().setActiveDeviceId(myDeviceId);
     }
-
-    desktopConnectStore.getState().setActiveDeviceId(selfDeviceId);
-
-    if (remoteState?.currentTrack) {
-      const targetQueue =
-        remoteState.queue && remoteState.queue.length > 0
-          ? remoteState.queue
-          : [remoteState.currentTrack];
-      const idx = Math.max(
-        0,
-        targetQueue.findIndex((t) => t.id === remoteState.currentTrack!.id)
-      );
-      if (remoteState.positionMs > 0) {
-        scheduleSeekAfterTrackLoad(remoteState.positionMs);
-      }
-      await playerStore.getState().playQueue(targetQueue, idx);
-      if (!remoteState.isPlaying) {
-        playerStore.getState().setIsPlaying(false);
-      }
-    }
-    clientRef.current?.publishPlaybackState(buildLocalPlaybackSnapshot(true));
     notifyRef.current('Przełączono odtwarzanie na ten komputer');
-  }, [selfDeviceId, stopCasting]);
+  }, [myDeviceId]);
 
   const selectDevice = useCallback(
     async (device: ConnectDevice) => {
-      if (device.isCurrentDevice || device.deviceId === selfDeviceId) {
+      if (device.isCurrentDevice || device.deviceId === myDeviceId) {
         await reclaimToThisDevice();
         return;
       }
 
       const localPlayer = playerStore.getState();
-      const remoteState = desktopConnectStore.getState().remotePlaybackState;
-      const isCurrentlyRemote = desktopConnectStore.getState().isRemoteMode();
-      const activeTrack = isCurrentlyRemote
-        ? (remoteState?.currentTrack ?? localPlayer.currentTrack)
-        : localPlayer.currentTrack;
-      const activePositionMs = isCurrentlyRemote
-        ? (remoteState?.positionMs ?? 0)
-        : localPlayer.positionMs;
+      const wasLocalOwner = !connectStore.getState().isRemoteControlling;
+      const snapshot =
+        wasLocalOwner && localPlayer.currentTrack
+          ? { ...buildLocalStatePayload(), isPlaying: true }
+          : null;
 
-      if (device.type === 'CHROMECAST' || device.type === 'DLNA') {
-        // Pause any other Sonus device if currently playing remotely
-        const prevActive = desktopConnectStore.getState().activeDeviceId;
-        if (prevActive && prevActive !== selfDeviceId) {
-          clientRef.current?.sendCommand(prevActive, 'PAUSE', {
-            reason: 'TRANSFERRED_TO_ANOTHER_DEVICE',
-            newActiveDeviceId: device.deviceId,
-          });
-        }
-        if (!activeTrack) {
-          notifyRef.current('Wybierz najpierw utwór do odtworzenia na TV.');
-          return;
-        }
-        await castTrackToTv(device, activeTrack, activePositionMs);
-        return;
-      }
-
-      // Transfer playback to another Sonus device (Desktop / Mobile) via Spring WebSocket Hub
-      if (desktopConnectStore.getState().activeCastDevice) {
-        await stopCasting();
-      }
       localPlayer.setIsPlaying(false);
-      desktopConnectStore.getState().setActiveDeviceId(device.deviceId);
-      const snapshot = buildLocalPlaybackSnapshot(true);
-      snapshot.isPlaying = true;
-      clientRef.current?.transferPlayback(device.deviceId, snapshot);
-      notifyRef.current(`Odtwarzanie na: ${device.deviceName}`);
+      connectStore.getState().transferPlayback(device.deviceId, snapshot);
+      notifyRef.current(`Odtwarzanie na: ${device.name}`);
     },
-    [castTrackToTv, reclaimToThisDevice, selfDeviceId, stopCasting]
+    [myDeviceId, reclaimToThisDevice]
   );
 
   const refreshDevices = useCallback(async () => {
-    clientRef.current?.refreshDevicesSnapshot();
-    if (castBridge) {
-      await castBridge.refreshDevices().catch(() => {});
-    }
-  }, [castBridge]);
+    connectStore.getState().refreshState();
+  }, []);
 
   const sendRemoteCommand = useCallback(
     async (action: ConnectCommandAction, payload: Record<string, unknown> = {}) => {
-      const state = desktopConnectStore.getState();
-      if (state.activeCastDevice && castBridge) {
-        switch (action) {
-          case 'PAUSE':
-            await castBridge.pause();
-            break;
-          case 'RESUME':
-            await castBridge.resume();
-            break;
-          case 'SEEK':
-            if (typeof payload.positionMs === 'number') {
-              await castBridge.seek(payload.positionMs);
-            }
-            break;
-          case 'SET_VOLUME':
-            if (typeof payload.volume === 'number') {
-              await castBridge.setVolume(payload.volume);
-            }
-            break;
-          case 'NEXT': {
-            await playerStore.getState().nextTrack(true);
-            playerStore.getState().setIsPlaying(false);
-            const next = playerStore.getState().currentTrack;
-            if (next) {
-              await castTrackToTv(state.activeCastDevice, next, 0);
-            }
-            break;
-          }
-          case 'PREV': {
-            await playerStore.getState().previousTrack();
-            playerStore.getState().setIsPlaying(false);
-            const prev = playerStore.getState().currentTrack;
-            if (prev) {
-              await castTrackToTv(state.activeCastDevice, prev, 0);
-            }
-            break;
-          }
-          case 'PLAY_TRACK': {
-            const track = payload.track as Track | undefined;
-            const posMs = typeof payload.positionMs === 'number' ? payload.positionMs : 0;
-            if (track) {
-              const s = playerStore.getState();
-              const foundIdx = s.queue.findIndex((t) => t.id === track.id);
-              if (foundIdx >= 0) {
-                playerStore.setState({ currentTrack: track, currentIndex: foundIdx, isPlaying: false });
-              } else {
-                playerStore.setState({ currentTrack: track, isPlaying: false });
-              }
-              await castTrackToTv(state.activeCastDevice, track, posMs);
-            }
-            break;
-          }
-          default:
-            break;
-        }
-        return;
-      }
-
-      const targetId = state.activeDeviceId;
-      if (targetId && targetId !== selfDeviceId) {
-        clientRef.current?.sendCommand(targetId, action, payload);
-      }
+      connectStore.getState().sendCommand(action, payload);
     },
-    [castBridge, castTrackToTv, selfDeviceId]
+    []
   );
 
   const devices = useMemo(
-    () => desktopConnectStore.getState().getUnifiedDevices(),
+    () => connectStore.getState().getOrderedDevices(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sonusDevices, localCastDevices, activeDeviceId, activeCastDevice, selfDeviceId, storeSelfDeviceId]
+    [rawDevices, activeDeviceId, myDeviceId, storeDeviceId]
   );
 
   const activeDevice = useMemo(
-    () => desktopConnectStore.getState().getActiveDevice(),
+    () => connectStore.getState().getActiveDevice(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sonusDevices, localCastDevices, activeDeviceId, activeCastDevice, selfDeviceId, storeSelfDeviceId]
-  );
-
-  const isRemoteMode = Boolean(
-    activeCastDevice || (activeDeviceId && activeDeviceId !== selfDeviceId)
+    [rawDevices, activeDeviceId, myDeviceId, storeDeviceId]
   );
 
   return {
     devices,
     activeDevice,
-    activeCastDevice,
-    isRemoteMode,
+    isActiveDevice,
+    isRemoteMode: isRemoteControlling,
     isConnected: connectionStatus === 'connected',
-    remotePlaybackState,
+    remotePlaybackState: remoteState,
     selectDevice,
     refreshDevices,
     sendRemoteCommand,
-    stopCasting,
     reclaimToThisDevice,
+    publishLocalSeek,
   };
 }

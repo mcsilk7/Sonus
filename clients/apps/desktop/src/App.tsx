@@ -520,6 +520,7 @@ export function App() {
         onRefreshDevices={connect.refreshDevices}
         onSendRemoteCommand={connect.sendRemoteCommand}
         onReclaimToThisDevice={connect.reclaimToThisDevice}
+        onLocalSeek={connect.publishLocalSeek}
       />
     </div>
   );

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  computeInterpolatedPositionMs,
   formatDurationMs,
   formatProviderLabel,
   type ConnectCommandAction,
   type ConnectDevice,
-  type PlaybackStateSnapshot,
+  type ConnectSessionState,
   type Track,
 } from '@sonus/shared';
 import {
@@ -12,6 +13,7 @@ import {
   CheckCircle2,
   Download,
   Heart,
+  Laptop,
   ListMusic,
   Loader2,
   Mic2,
@@ -38,7 +40,7 @@ interface NowPlayingViewProps {
   initialTab?: 'queue' | 'lyrics';
   activeConnectDevice: ConnectDevice | null;
   isRemoteMode: boolean;
-  remotePlaybackState: PlaybackStateSnapshot | null;
+  remotePlaybackState: ConnectSessionState | null;
   onBack: () => void;
   onToggleLike: (track: Track) => Promise<void>;
   onReclaimToThisDevice: () => Promise<void>;
@@ -117,15 +119,30 @@ export function NowPlayingView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onBack]);
 
+  const [interpolatedRemotePosMs, setInterpolatedRemotePosMs] = useState(0);
+
+  useEffect(() => {
+    if (!isRemoteMode || !remotePlaybackState) {
+      setInterpolatedRemotePosMs(0);
+      return;
+    }
+    setInterpolatedRemotePosMs(computeInterpolatedPositionMs(remotePlaybackState));
+    if (!remotePlaybackState.isPlaying) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setInterpolatedRemotePosMs(computeInterpolatedPositionMs(remotePlaybackState));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [isRemoteMode, remotePlaybackState]);
+
   const currentTrack = isRemoteMode
     ? (remotePlaybackState?.currentTrack ?? localCurrentTrack)
     : localCurrentTrack;
   const isPlaying = isRemoteMode
     ? Boolean(remotePlaybackState?.isPlaying)
     : localIsPlaying;
-  const positionMs = isRemoteMode
-    ? (remotePlaybackState?.positionMs ?? 0)
-    : localPositionMs;
+  const positionMs = isRemoteMode ? interpolatedRemotePosMs : localPositionMs;
   const durationMs = isRemoteMode
     ? (remotePlaybackState?.durationMs || currentTrack?.durationMs || 0)
     : (localDurationMs || localCurrentTrack?.durationMs || 0);
@@ -156,7 +173,7 @@ export function NowPlayingView({
 
   const handlePlayPause = () => {
     if (isRemoteMode) {
-      void onSendRemoteCommand(isPlaying ? 'PAUSE' : 'RESUME');
+      void onSendRemoteCommand(isPlaying ? 'PAUSE' : 'PLAY');
       return;
     }
     togglePlayPause();
@@ -231,7 +248,14 @@ export function NowPlayingView({
 
   const handleSelectQueueItem = (track: Track, idx: number) => {
     if (isRemoteMode) {
-      void onSendRemoteCommand('PLAY_TRACK', { trackId: track.id, positionMs: 0, track });
+      void onSendRemoteCommand('SET_QUEUE', {
+        queue,
+        currentIndex: idx,
+        currentTrackId: track.id,
+        currentTrack: track,
+        positionMs: 0,
+        isPlaying: true,
+      });
       return;
     }
     void playIndex(idx, true);
@@ -300,12 +324,14 @@ export function NowPlayingView({
               onClick={() => void onReclaimToThisDevice()}
               title="Kliknij, aby przełączyć na ten komputer"
             >
-              {activeConnectDevice.type === 'SONUS_MOBILE' ? (
+              {activeConnectDevice.type === 'MOBILE' ? (
                 <Smartphone size={13} />
-              ) : (
+              ) : activeConnectDevice.type === 'TV' ? (
                 <Tv size={13} />
+              ) : (
+                <Laptop size={13} />
               )}{' '}
-              {activeConnectDevice.deviceName}
+              {activeConnectDevice.name}
             </button>
           )}
         </div>

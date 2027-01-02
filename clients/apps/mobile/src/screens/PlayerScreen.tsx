@@ -21,8 +21,10 @@ import {
 } from '@sonus/shared';
 import {
   handoffBackToPhone,
+  publishLocalSeek,
   sendRemoteCommand,
-  useMobileConnectStore,
+  useConnectStore,
+  useInterpolatedRemotePositionMs,
 } from '../connect/connectManager';
 import {
   mobileApiClient,
@@ -76,11 +78,11 @@ export function PlayerScreen({
   const cycleRepeatMode = useMobilePlayerStore((s) => s.cycleRepeatMode);
   const toggleAutoplay = useMobilePlayerStore((s) => s.toggleAutoplay);
 
-  const activeDeviceId = useMobileConnectStore((s) => s.activeDeviceId);
-  const selfDeviceId = useMobileConnectStore((s) => s.selfDeviceId);
-  const activeCastDevice = useMobileConnectStore((s) => s.activeCastDevice);
-  const sonusDevices = useMobileConnectStore((s) => s.sonusDevices);
-  const remoteState = useMobileConnectStore((s) => s.remotePlaybackState);
+  const activeDeviceId = useConnectStore((s) => s.activeDeviceId);
+  const devices = useConnectStore((s) => s.devices);
+  const isRemote = useConnectStore((s) => s.isRemoteControlling);
+  const remoteState = useConnectStore((s) => s.remoteState);
+  const interpolatedRemotePosMs = useInterpolatedRemotePositionMs();
 
   const isOnline = useMobileOfflineStore((s) => s.isOnline);
   const manualOfflineMode = useMobileOfflineStore((s) => s.manualOfflineMode);
@@ -92,13 +94,8 @@ export function PlayerScreen({
   const resolvedAudioUrl = useMobilePlayerStore((s) => s.resolvedAudioUrl);
 
   const isEffectiveOffline = !isOnline || manualOfflineMode;
-  const isRemote = Boolean(
-    activeCastDevice || (activeDeviceId && selfDeviceId && activeDeviceId !== selfDeviceId)
-  );
-  const activeRemoteDevice = activeCastDevice
-    ?? sonusDevices.find((d) => d.deviceId === activeDeviceId)
-    ?? null;
-  const receiverName = activeRemoteDevice?.deviceName ?? null;
+  const activeRemoteDevice = devices.find((d) => d.deviceId === activeDeviceId) ?? null;
+  const receiverName = activeRemoteDevice?.name ?? null;
 
   const [activePanel, setActivePanel] = useState<'cover' | 'lyrics' | 'queue'>('cover');
   const [lyrics, setLyrics] = useState<LyricsResponse | null>(null);
@@ -121,7 +118,7 @@ export function PlayerScreen({
     : localAutoplayEnabled;
   const remoteVolume = remoteState?.volume ?? 0.85;
 
-  const positionMs = isRemote ? (remoteState?.positionMs ?? 0) : progress.position * 1000;
+  const positionMs = isRemote ? interpolatedRemotePosMs : progress.position * 1000;
   const durationMs = isRemote
     ? (remoteState?.durationMs || currentTrack?.durationMs || 0)
     : progress.duration > 0
@@ -184,6 +181,7 @@ export function PlayerScreen({
       sendRemoteCommand('SEEK', { positionMs: targetMs });
     } else {
       void TrackPlayer.seekTo(targetMs / 1000);
+      publishLocalSeek(targetMs);
     }
   };
 
@@ -194,7 +192,7 @@ export function PlayerScreen({
 
   const handlePlayPausePress = () => {
     if (isRemote) {
-      sendRemoteCommand(isPlaying ? 'PAUSE' : 'RESUME');
+      sendRemoteCommand(isPlaying ? 'PAUSE' : 'PLAY');
       return;
     }
     togglePlayPause();
@@ -218,7 +216,14 @@ export function PlayerScreen({
 
   const handleSelectQueueItem = (item: Track, index: number) => {
     if (isRemote) {
-      sendRemoteCommand('PLAY_TRACK', { trackId: item.id, positionMs: 0, track: item });
+      sendRemoteCommand('SET_QUEUE', {
+        queue,
+        currentIndex: index,
+        currentTrackId: item.id,
+        currentTrack: item,
+        positionMs: 0,
+        isPlaying: true,
+      });
       return;
     }
     void playIndex(index, true);

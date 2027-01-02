@@ -24,7 +24,6 @@
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.ACCESS_WIFI_STATE",
-        "android.permission.CHANGE_WIFI_MULTICAST_STATE",
         "android.permission.WAKE_LOCK",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
@@ -34,9 +33,7 @@
       "bundleIdentifier": "com.sonus.mobile",
       "buildNumber": "5",
       "infoPlist": {
-        "UIBackgroundModes": ["audio"],
-        "NSLocalNetworkUsageDescription": "Sonus wykorzystuje sieć lokalną Wi-Fi do wykrywania telewizorów (Chromecast, DLNA) oraz urządzeń Sonus Connect.",
-        "NSBonjourServices": ["_googlecast._tcp", "_CC1AD845._googlecast._tcp"]
+        "UIBackgroundModes": ["audio"]
       }
     },
     "plugins": [
@@ -48,15 +45,7 @@
             "kotlinVersion": "1.9.25"
           }
         }
-      ],
-      [
-        "react-native-google-cast",
-        {
-          "androidReceiverAppId": "CC1AD845",
-          "iosReceiverAppId": "CC1AD845"
-        }
-      ],
-      "./plugins/withSonusDlna"
+      ]
     ]
   }
 }

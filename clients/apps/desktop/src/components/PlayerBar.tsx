@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  computeInterpolatedPositionMs,
   formatDurationMs,
   type ConnectCommandAction,
   type ConnectDevice,
-  type PlaybackStateSnapshot,
+  type ConnectSessionState,
   type Track,
 } from '@sonus/shared';
 import {
@@ -47,7 +48,7 @@ interface PlayerBarProps {
   connectDevices: ConnectDevice[];
   activeConnectDevice: ConnectDevice | null;
   isRemoteMode: boolean;
-  remotePlaybackState: PlaybackStateSnapshot | null;
+  remotePlaybackState: ConnectSessionState | null;
   onSelectDevice: (device: ConnectDevice) => Promise<void>;
   onRefreshDevices: () => Promise<void>;
   onSendRemoteCommand: (
@@ -55,13 +56,14 @@ interface PlayerBarProps {
     payload?: Record<string, unknown>
   ) => Promise<void>;
   onReclaimToThisDevice: () => Promise<void>;
+  onLocalSeek?: (positionMs: number) => void;
 }
 
 function DesktopDeviceIcon({ type }: { type: ConnectDevice['type'] }) {
-  if (type === 'SONUS_MOBILE') {
+  if (type === 'MOBILE') {
     return <Smartphone size={17} />;
   }
-  if (type === 'CHROMECAST' || type === 'DLNA') {
+  if (type === 'TV') {
     return <Tv size={17} />;
   }
   return <Laptop size={17} />;
@@ -71,13 +73,13 @@ function getDeviceSubtitle(device: ConnectDevice): string {
   if (device.isActive) {
     return 'Odtwarza teraz';
   }
-  if (device.type === 'CHROMECAST') {
-    return device.model ? `${device.model} · Google Cast` : 'Google Cast · Wi-Fi';
+  if (device.type === 'TV') {
+    return 'Telewizor · Sonus Connect';
   }
-  if (device.type === 'DLNA') {
-    return 'Smart TV (DLNA) · Wi-Fi';
+  if (device.type === 'MOBILE') {
+    return 'Telefon · Sonus Connect';
   }
-  return 'Dostępne w sieci Wi-Fi';
+  return 'Komputer · Sonus Connect';
 }
 
 export function PlayerBar({
@@ -96,6 +98,7 @@ export function PlayerBar({
   onRefreshDevices,
   onSendRemoteCommand,
   onReclaimToThisDevice,
+  onLocalSeek,
 }: PlayerBarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -131,9 +134,24 @@ export function PlayerBar({
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
 
-  const isCastTv =
-    activeConnectDevice?.type === 'CHROMECAST' || activeConnectDevice?.type === 'DLNA';
   const lastForwardedUrlRef = useRef<string | null>(null);
+  const [interpolatedRemotePosMs, setInterpolatedRemotePosMs] = useState(0);
+
+  // Smooth local progress bar interpolation when acting as a remote controller (zero network spam)
+  useEffect(() => {
+    if (!isRemoteMode || !remotePlaybackState) {
+      setInterpolatedRemotePosMs(0);
+      return;
+    }
+    setInterpolatedRemotePosMs(computeInterpolatedPositionMs(remotePlaybackState));
+    if (!remotePlaybackState.isPlaying) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setInterpolatedRemotePosMs(computeInterpolatedPositionMs(remotePlaybackState));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [isRemoteMode, remotePlaybackState]);
 
   const displayedTrack = isRemoteMode
     ? (remotePlaybackState?.currentTrack ?? currentTrack)
@@ -148,9 +166,7 @@ export function PlayerBar({
   const displayedIsPlaying = isRemoteMode
     ? Boolean(remotePlaybackState?.isPlaying)
     : isPlaying;
-  const displayedPositionMs = isRemoteMode
-    ? (remotePlaybackState?.positionMs ?? 0)
-    : positionMs;
+  const displayedPositionMs = isRemoteMode ? interpolatedRemotePosMs : positionMs;
   const displayedDurationMs = isRemoteMode
     ? (remotePlaybackState?.durationMs || displayedTrack?.durationMs || 0)
     : (durationMs || currentTrack?.durationMs || 0);
@@ -193,6 +209,7 @@ export function PlayerBar({
     if (audio && Number.isFinite(clamped)) {
       audio.currentTime = clamped / 1000;
       setProgress(clamped);
+      onLocalSeek?.(clamped);
     }
   };
 
@@ -243,14 +260,13 @@ export function PlayerBar({
               : q.findIndex((t) => t.id === s.currentTrack?.id)
           );
           s.setIsPlaying(false);
-          if (!isCastTv) {
-            void onSendRemoteCommand('SYNC_QUEUE', { queue: q, currentIndex: idx });
-          }
-          void onSendRemoteCommand('PLAY_TRACK', {
-            trackId: s.currentTrack.id,
-            positionMs: 0,
-            track: s.currentTrack,
+          void onSendRemoteCommand('SET_QUEUE', {
             queue: q,
+            currentIndex: idx,
+            currentTrackId: s.currentTrack.id,
+            currentTrack: s.currentTrack,
+            positionMs: 0,
+            isPlaying: true,
           });
         }
       }
@@ -294,7 +310,7 @@ export function PlayerBar({
 
   const handlePlayPauseClick = () => {
     if (isRemoteMode) {
-      void onSendRemoteCommand(displayedIsPlaying ? 'PAUSE' : 'RESUME');
+      void onSendRemoteCommand(displayedIsPlaying ? 'PAUSE' : 'PLAY');
       return;
     }
     togglePlayPause();
@@ -381,13 +397,15 @@ export function PlayerBar({
         <div className="connect-active-bar">
           <div className="connect-active-info">
             <span className="connect-live-dot" />
-            {activeConnectDevice.type === 'SONUS_MOBILE' ? (
+            {activeConnectDevice.type === 'MOBILE' ? (
               <Smartphone size={14} color="#FF9166" />
-            ) : (
+            ) : activeConnectDevice.type === 'TV' ? (
               <Tv size={14} color="#FF9166" />
+            ) : (
+              <Laptop size={14} color="#FF9166" />
             )}
             <span>
-              Odtwarzanie na: <strong>{activeConnectDevice.deviceName}</strong>
+              Odtwarzanie na: <strong>{activeConnectDevice.name}</strong>
             </span>
           </div>
           <button
@@ -650,7 +668,7 @@ export function PlayerBar({
                   {connectDevices.map((device) => {
                     const displayName = device.isCurrentDevice
                       ? 'Ten komputer'
-                      : device.deviceName;
+                      : device.name;
                     const subtitle = getDeviceSubtitle(device);
                     return (
                       <button

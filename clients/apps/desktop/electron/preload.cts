@@ -14,21 +14,7 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): Unsubscr
 
 contextBridge.exposeInMainWorld('sonusDesktop', {
   platform: process.platform,
-  cast: {
-    getStatus: () => ipcRenderer.invoke('sonus-cast:get-status'),
-    refreshDevices: () => ipcRenderer.invoke('sonus-cast:refresh-devices'),
-    play: (deviceId: string, media: unknown) =>
-      ipcRenderer.invoke('sonus-cast:play', deviceId, media),
-    pause: () => ipcRenderer.invoke('sonus-cast:pause'),
-    resume: () => ipcRenderer.invoke('sonus-cast:resume'),
-    seek: (positionMs: number) => ipcRenderer.invoke('sonus-cast:seek', positionMs),
-    setVolume: (volume: number) => ipcRenderer.invoke('sonus-cast:volume', volume),
-    stop: () => ipcRenderer.invoke('sonus-cast:stop'),
-    onStatusChanged: <T,>(cb: (status: T) => void): Unsubscribe =>
-      subscribe('sonus-cast:status-changed', cb),
-    onTrackEnded: (cb: () => void): Unsubscribe =>
-      subscribe('sonus-cast:track-ended', () => cb()),
-  },
+  getDeviceInfo: () => ipcRenderer.invoke('sonus-device:get-info'),
   offline: {
     downloadFile: (params: unknown) =>
       ipcRenderer.invoke('sonus-offline:download', params),
