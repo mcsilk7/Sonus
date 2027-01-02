@@ -56,6 +56,8 @@ class ResolvedStreamInfo(BaseModel):
     extension: str
     contentLength: int | None = None
     httpHeaders: dict[str, str] = Field(default_factory=dict)
+    protocol: str | None = None
+    isHls: bool = False
 
 
 class CacheTriggerResponse(BaseModel):

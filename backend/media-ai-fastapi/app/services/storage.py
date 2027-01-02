@@ -75,6 +75,15 @@ class StorageService:
     async def object_exists(self, storage_key: str) -> bool:
         return await asyncio.to_thread(self._object_exists_sync, storage_key)
 
+    async def inspect_object_head(
+        self, storage_key: str, max_bytes: int = 512
+    ) -> tuple[int, str | None, bytes] | None:
+        """
+        Returns `(content_length, content_type, head_bytes)` for an S3/MinIO object,
+        or `None` if the object does not exist. Only downloads the first `max_bytes` bytes.
+        """
+        return await asyncio.to_thread(self._inspect_object_head_sync, storage_key, max_bytes)
+
     def _ensure_bucket_sync(self) -> None:
         try:
             self._internal_client.head_bucket(Bucket=self._bucket)
@@ -131,3 +140,33 @@ class StorageService:
             return True
         except ClientError:
             return False
+
+    def _inspect_object_head_sync(
+        self, storage_key: str, max_bytes: int
+    ) -> tuple[int, str | None, bytes] | None:
+        try:
+            head_meta = self._internal_client.head_object(Bucket=self._bucket, Key=storage_key)
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code in ("404", "NoSuchKey", "NotFound"):
+                return None
+            raise
+
+        size = int(head_meta.get("ContentLength") or 0)
+        content_type = head_meta.get("ContentType")
+        if size <= 0:
+            return (0, str(content_type) if content_type else None, b"")
+
+        byte_end = min(size - 1, max(0, max_bytes - 1))
+        obj = self._internal_client.get_object(
+            Bucket=self._bucket,
+            Key=storage_key,
+            Range=f"bytes=0-{byte_end}",
+        )
+        body = obj["Body"]
+        try:
+            head_bytes = body.read(max_bytes)
+        finally:
+            body.close()
+
+        return (size, str(content_type) if content_type else None, head_bytes)

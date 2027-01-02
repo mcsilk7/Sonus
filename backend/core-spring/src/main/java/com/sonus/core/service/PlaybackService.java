@@ -49,7 +49,9 @@ public class PlaybackService {
                     trackId,
                     PlaybackMode.PRESIGNED_URL,
                     presigned.presignedUrl(),
-                    presigned.mimeType() != null ? presigned.mimeType() : track.getMimeType(),
+                    normalizeAudioMimeType(
+                            presigned.mimeType() != null ? presigned.mimeType() : track.getMimeType()
+                    ),
                     true,
                     presigned.expiresInSeconds()
             );
@@ -61,7 +63,7 @@ public class PlaybackService {
                 trackId,
                 PlaybackMode.PROXY_STREAM,
                 streamUrl,
-                track.getMimeType(),
+                normalizeAudioMimeType(track.getMimeType()),
                 false,
                 (int) (JwtService.STREAM_TOKEN_EXPIRATION_MS / 1000L)
         );
@@ -74,7 +76,9 @@ public class PlaybackService {
 
         if (shouldUsePresignedUrl(track)) {
             FastApiPresignResponseDto presigned = mediaEngineClient.getPresignedUrl(trackId);
-            String resolvedMime = presigned.mimeType() != null ? presigned.mimeType() : track.getMimeType();
+            String resolvedMime = normalizeAudioMimeType(
+                    presigned.mimeType() != null ? presigned.mimeType() : track.getMimeType()
+            );
             return new DownloadResponse(
                     trackId,
                     PlaybackMode.PRESIGNED_URL,
@@ -90,7 +94,7 @@ public class PlaybackService {
 
         String streamToken = jwtService.generateStreamToken(userId, trackId);
         String downloadUrl = "/api/v1/tracks/" + trackId + "/stream?streamToken=" + streamToken;
-        String resolvedMime = track.getMimeType();
+        String resolvedMime = normalizeAudioMimeType(track.getMimeType());
         return new DownloadResponse(
                 trackId,
                 PlaybackMode.PROXY_STREAM,
@@ -118,8 +122,11 @@ public class PlaybackService {
         HttpResponse<InputStream> upstream = mediaEngineClient.openStream(trackId, rangeHeader);
         HttpHeaders responseHeaders = new HttpHeaders();
 
-        upstream.headers().firstValue(HttpHeaders.CONTENT_TYPE)
-                .ifPresent(value -> responseHeaders.set(HttpHeaders.CONTENT_TYPE, value));
+        String upstreamContentType = upstream.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElse(null);
+        String resolvedContentType = normalizeAudioMimeType(
+                isValidAudioMimeType(upstreamContentType) ? upstreamContentType : track.getMimeType()
+        );
+        responseHeaders.set(HttpHeaders.CONTENT_TYPE, resolvedContentType);
         upstream.headers().firstValue(HttpHeaders.CONTENT_LENGTH)
                 .ifPresent(value -> responseHeaders.set(HttpHeaders.CONTENT_LENGTH, value));
         upstream.headers().firstValue(HttpHeaders.CONTENT_RANGE)
@@ -144,6 +151,40 @@ public class PlaybackService {
     private static boolean shouldUsePresignedUrl(Track track) {
         return track.getSourceProvider() == SourceProvider.LOCAL
                 || (track.isCached() && track.getStorageKey() != null && !track.getStorageKey().isBlank());
+    }
+
+    private static boolean isValidAudioMimeType(String mimeType) {
+        if (mimeType == null || mimeType.isBlank()) {
+            return false;
+        }
+        String base = mimeType.split(";", 2)[0].trim().toLowerCase();
+        if (base.isBlank()
+                || base.equals("application/octet-stream")
+                || base.equals("binary/octet-stream")
+                || base.contains("mpegurl")
+                || base.startsWith("text/")
+                || base.startsWith("application/json")
+                || base.startsWith("application/xml")) {
+            return false;
+        }
+        return base.startsWith("audio/");
+    }
+
+    private static String normalizeAudioMimeType(String mimeType) {
+        if (isValidAudioMimeType(mimeType)) {
+            String base = mimeType.split(";", 2)[0].trim().toLowerCase();
+            if (base.equals("audio/mp3")) {
+                return "audio/mpeg";
+            }
+            if (base.equals("audio/x-m4a")) {
+                return "audio/mp4";
+            }
+            if (base.equals("audio/opus")) {
+                return "audio/ogg";
+            }
+            return base;
+        }
+        return "audio/mpeg";
     }
 
     private static String buildSuggestedFileName(UUID trackId, String mimeType) {

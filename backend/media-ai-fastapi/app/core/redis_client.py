@@ -37,6 +37,9 @@ class RedisCache:
             ex=ttl_seconds,
         )
 
+    async def delete_resolved_stream(self, track_id: UUID) -> None:
+        await self._client.delete(self._stream_key(track_id))
+
     async def get_json(self, key: str) -> Any | None:
         raw = await self._client.get(key)
         if not raw:

@@ -10,12 +10,21 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 
+from app.core.db import TrackRecord
 from app.core.security import verify_internal_api_key
 from app.models.schemas import (
     CacheTriggerResponse,
     PresignResponse,
+    ResolvedStreamInfo,
     SearchResponse,
     SourceProvider,
+)
+from app.services.audio_validator import (
+    detect_audio_container_from_bytes,
+    detect_poisoned_bytes,
+    is_hls_bytes,
+    is_hls_content_type,
+    normalize_audio_mime_type,
 )
 from app.services.media_service import (
     MediaResolutionError,
@@ -119,24 +128,107 @@ async def stream_track(
     except MediaResolutionError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
-    upstream = await _open_upstream(http_client, resolved.streamUrl, resolved.httpHeaders, range_header)
+    # Never send raw `.m3u8` / HLS manifests to clients (<audio> throws DEMUXER_ERROR_COULD_NOT_OPEN).
+    # Transcode HLS-only tracks on-the-fly through ffmpeg to standard MP3 192k and cache the output.
+    if media_service.is_hls_stream(resolved):
+        return await _stream_hls_with_retry(media_service, track, resolved)
 
-    # If a cached upstream URL expired (403/410), refresh once via yt-dlp and retry.
-    if upstream.status_code in (403, 410):
+    upstream, resolved = await _open_progressive_with_retry(
+        media_service, http_client, track, resolved, range_header
+    )
+
+    upstream_ct = upstream.headers.get("Content-Type")
+    if is_hls_content_type(upstream_ct):
         await upstream.aclose()
-        try:
-            resolved = await media_service.resolve_stream(track, force_refresh=True)
-        except MediaResolutionError as exc:
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-        upstream = await _open_upstream(http_client, resolved.streamUrl, resolved.httpHeaders, range_header)
+        logger.info(
+            "Upstream returned HLS Content-Type (%s) for track %s; switching to live ffmpeg MP3 transcode",
+            upstream_ct,
+            track.id,
+        )
+        hls_resolved = resolved.model_copy(
+            update={"isHls": True, "mimeType": "audio/mpeg", "extension": "mp3"}
+        )
+        return await _stream_hls_with_retry(media_service, track, hls_resolved)
 
-    if upstream.status_code >= 400:
-        status_code = upstream.status_code
+    # Peek first chunk before sending HTTP 200/206 so we never proxy raw `#EXTM3U`, HTML, or JSON errors
+    byte_iter = upstream.aiter_bytes(chunk_size=65536)
+    first_chunk = await _read_first_non_empty_chunk(byte_iter)
+
+    if not first_chunk:
         await upstream.aclose()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Upstream media source returned HTTP {status_code}",
+            detail="Upstream audio stream returned an empty payload",
         )
+
+    if is_hls_bytes(first_chunk):
+        await upstream.aclose()
+        logger.info(
+            "Upstream body for track %s started with #EXTM3U; switching to live ffmpeg MP3 transcode",
+            track.id,
+        )
+        hls_resolved = resolved.model_copy(
+            update={"isHls": True, "mimeType": "audio/mpeg", "extension": "mp3"}
+        )
+        return await _stream_hls_with_retry(media_service, track, hls_resolved)
+
+    poison_reason = detect_poisoned_bytes(first_chunk)
+    if poison_reason is not None:
+        await upstream.aclose()
+        logger.warning(
+            "Upstream progressive stream for track %s returned poisoned payload (%s); refreshing once",
+            track.id,
+            poison_reason,
+        )
+        try:
+            refreshed = await media_service.resolve_stream(track, force_refresh=True)
+        except MediaResolutionError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+        if media_service.is_hls_stream(refreshed):
+            return await _stream_hls_with_retry(media_service, track, refreshed)
+
+        upstream = await _open_upstream(
+            http_client, refreshed.streamUrl, refreshed.httpHeaders, range_header
+        )
+        if upstream.status_code >= 400:
+            code = upstream.status_code
+            await upstream.aclose()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Upstream media source returned HTTP {code}",
+            )
+        upstream_ct = upstream.headers.get("Content-Type")
+        if is_hls_content_type(upstream_ct):
+            await upstream.aclose()
+            return await _stream_hls_with_retry(
+                media_service,
+                track,
+                refreshed.model_copy(update={"isHls": True, "mimeType": "audio/mpeg", "extension": "mp3"}),
+            )
+        byte_iter = upstream.aiter_bytes(chunk_size=65536)
+        first_chunk = await _read_first_non_empty_chunk(byte_iter)
+        if not first_chunk:
+            await upstream.aclose()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Refreshed upstream audio stream returned an empty payload",
+            )
+        if is_hls_bytes(first_chunk):
+            await upstream.aclose()
+            return await _stream_hls_with_retry(
+                media_service,
+                track,
+                refreshed.model_copy(update={"isHls": True, "mimeType": "audio/mpeg", "extension": "mp3"}),
+            )
+        poison_after = detect_poisoned_bytes(first_chunk)
+        if poison_after is not None:
+            await upstream.aclose()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Upstream media source returned invalid audio payload ({poison_after})",
+            )
+        resolved = refreshed
 
     if not track.is_cached:
         media_service.schedule_background_cache(track, resolved)
@@ -147,12 +239,25 @@ async def stream_track(
         if header_val:
             response_headers[header_name] = header_val
 
-    content_type = upstream.headers.get("Content-Type") or resolved.mimeType
+    detected_from_bytes = (
+        detect_audio_container_from_bytes(first_chunk)
+        if (not range_header or range_header.strip().lower().startswith("bytes=0-"))
+        else None
+    )
+    if detected_from_bytes is not None:
+        content_type = detected_from_bytes[0]
+    else:
+        content_type = normalize_audio_mime_type(
+            upstream_ct if upstream_ct else resolved.mimeType,
+            resolved.extension,
+        )
 
     async def stream_chunks() -> AsyncIterator[bytes]:
         try:
-            async for chunk in upstream.aiter_bytes(chunk_size=65536):
-                yield chunk
+            yield first_chunk
+            async for chunk in byte_iter:
+                if chunk:
+                    yield chunk
         finally:
             await upstream.aclose()
 
@@ -162,6 +267,79 @@ async def stream_track(
         media_type=content_type,
         headers=response_headers,
     )
+
+
+async def _stream_hls_with_retry(
+    media_service: MediaService,
+    track: TrackRecord,
+    resolved: ResolvedStreamInfo,
+) -> StreamingResponse:
+    try:
+        chunks = await media_service.open_live_hls_mp3_stream(track, resolved)
+    except MediaResolutionError as first_exc:
+        logger.warning(
+            "Initial live HLS transcode failed for track %s (%s); refreshing URL once",
+            track.id,
+            first_exc,
+        )
+        try:
+            refreshed = await media_service.resolve_stream(track, force_refresh=True)
+            chunks = await media_service.open_live_hls_mp3_stream(track, refreshed)
+        except MediaResolutionError as retry_exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=str(retry_exc),
+            ) from retry_exc
+
+    return StreamingResponse(
+        chunks,
+        status_code=status.HTTP_200_OK,
+        media_type="audio/mpeg",
+        headers={
+            "Accept-Ranges": "none",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+async def _open_progressive_with_retry(
+    media_service: MediaService,
+    http_client: httpx.AsyncClient,
+    track: TrackRecord,
+    resolved: ResolvedStreamInfo,
+    range_header: str | None,
+) -> tuple[httpx.Response, ResolvedStreamInfo]:
+    upstream = await _open_upstream(
+        http_client, resolved.streamUrl, resolved.httpHeaders, range_header
+    )
+
+    # If a cached upstream URL expired (403/410), refresh once via yt-dlp and retry.
+    if upstream.status_code in (403, 410):
+        await upstream.aclose()
+        try:
+            resolved = await media_service.resolve_stream(track, force_refresh=True)
+        except MediaResolutionError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        upstream = await _open_upstream(
+            http_client, resolved.streamUrl, resolved.httpHeaders, range_header
+        )
+
+    if upstream.status_code >= 400:
+        status_code = upstream.status_code
+        await upstream.aclose()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Upstream media source returned HTTP {status_code}",
+        )
+
+    return upstream, resolved
+
+
+async def _read_first_non_empty_chunk(byte_iter: AsyncIterator[bytes]) -> bytes:
+    async for chunk in byte_iter:
+        if chunk:
+            return chunk
+    return b""
 
 
 async def _open_upstream(

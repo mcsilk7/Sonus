@@ -764,12 +764,62 @@ class Database:
                 rows = await cur.fetchall()
                 return [self._map_track(row) for row in rows]
 
+    async def list_cached_tracks_by_provider(
+        self,
+        provider: str | None = "SOUNDCLOUD",
+        limit: int | None = None,
+    ) -> list[TrackRecord]:
+        """
+        Lists cached remote tracks (NEVER returns `LOCAL` tracks) for cache inspection / cleanup.
+        """
+        conditions = [
+            "is_cached = TRUE",
+            "source_provider <> 'LOCAL'",
+        ]
+        params: list[Any] = []
+        if provider and provider.strip().upper() != "ALL":
+            conditions.append("source_provider = %s")
+            params.append(provider.strip().upper())
+
+        where_clause = " AND ".join(conditions)
+        limit_clause = ""
+        if limit is not None and limit > 0:
+            limit_clause = "LIMIT %s"
+            params.append(limit)
+
+        sql = f"""
+            SELECT
+                id,
+                source_provider,
+                external_id,
+                title,
+                artist,
+                album,
+                duration_ms,
+                cover_url,
+                source_url,
+                storage_key,
+                mime_type,
+                file_size_bytes,
+                is_cached
+            FROM tracks
+            WHERE {where_clause}
+            ORDER BY updated_at DESC
+            {limit_clause}
+        """
+        async with self._pool.connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(sql, tuple(params))
+                rows = await cur.fetchall()
+                return [self._map_track(row) for row in rows]
+
     async def mark_track_evicted(self, track_id: UUID) -> bool:
         sql = """
             UPDATE tracks
             SET is_cached = FALSE,
                 storage_key = NULL,
                 file_size_bytes = NULL,
+                mime_type = NULL,
                 updated_at = NOW()
             WHERE id = %s
               AND source_provider <> 'LOCAL'

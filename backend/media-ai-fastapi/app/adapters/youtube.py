@@ -11,9 +11,9 @@ from ytmusicapi import YTMusic
 
 from app.adapters.base import (
     MediaProviderAdapter,
-    guess_audio_mime_type,
+    build_resolved_stream_info,
     parse_duration_ms,
-    select_direct_audio_format,
+    select_audio_format,
 )
 from app.core.config import Settings
 from app.models.schemas import ResolvedStreamInfo, SearchTrackResult, SourceProvider
@@ -342,14 +342,8 @@ class YouTubeAdapter(MediaProviderAdapter):
         if not info:
             raise RuntimeError(f"yt-dlp returned empty metadata for {target_url}")
 
-        stream_url, ext, content_length, headers = select_direct_audio_format(info)
-        return ResolvedStreamInfo(
-            streamUrl=stream_url,
-            mimeType=guess_audio_mime_type(ext),
-            extension=ext,
-            contentLength=content_length,
-            httpHeaders=headers,
-        )
+        selected = select_audio_format(info)
+        return build_resolved_stream_info(selected)
 
     # -------------------------------------------------------------------------
     # Rich Metadata & Explore helpers (v1.4)

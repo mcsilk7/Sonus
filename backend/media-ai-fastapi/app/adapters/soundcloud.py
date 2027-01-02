@@ -7,11 +7,18 @@ import yt_dlp
 
 from app.adapters.base import (
     MediaProviderAdapter,
-    guess_audio_mime_type,
+    build_resolved_stream_info,
     parse_duration_ms,
-    select_direct_audio_format,
+    select_audio_format,
 )
 from app.models.schemas import ResolvedStreamInfo, SearchTrackResult, SourceProvider
+
+
+SOUNDCLOUD_FORMAT_SELECTOR = (
+    "http_mp3_1_0/"
+    "bestaudio[protocol^=http][protocol!=m3u8][protocol!=m3u8_native][protocol!=http_dash_segments]/"
+    "bestaudio/best"
+)
 
 
 class SoundCloudAdapter(MediaProviderAdapter):
@@ -84,7 +91,7 @@ class SoundCloudAdapter(MediaProviderAdapter):
 
     def _extract_stream(self, target_url: str) -> ResolvedStreamInfo:
         ydl_opts: dict[str, Any] = {
-            "format": "http_mp3_1_0/bestaudio[protocol^=http]/bestaudio/best",
+            "format": SOUNDCLOUD_FORMAT_SELECTOR,
             "noplaylist": True,
             "quiet": True,
             "no_warnings": True,
@@ -96,11 +103,5 @@ class SoundCloudAdapter(MediaProviderAdapter):
         if not info:
             raise RuntimeError(f"yt-dlp returned empty metadata for SoundCloud URL: {target_url}")
 
-        stream_url, ext, content_length, headers = select_direct_audio_format(info)
-        return ResolvedStreamInfo(
-            streamUrl=stream_url,
-            mimeType=guess_audio_mime_type(ext),
-            extension=ext,
-            contentLength=content_length,
-            httpHeaders=headers,
-        )
+        selected = select_audio_format(info)
+        return build_resolved_stream_info(selected)
