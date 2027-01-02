@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pl" class="dark scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#14131A" />
+    <title>Sonus — Self-hosted ekosystem muzyczny (Desktop, Mobile, TV, Arch Linux)</title>
+    <meta
+      name="description"
+      content="Sonus łączy YouTube, SoundCloud i lokalną bibliotekę w jednym odtwarzaczu z rekomendacjami AI (LAION-CLAP + pgvector), Sonus Connect 2.0, trybem Offline, importem playlist i natywnym wsparciem Arch Linux."
+    />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pl_PL" />
+    <meta property="og:site_name" content="Sonus" />
+    <meta property="og:title" content="Sonus — Twoja muzyka na komputerze, telefonie i telewizorze" />
+    <meta
+      property="og:description"
+      content="Self-hosted streaming z YouTube, SoundCloud i plików lokalnych. Rekomendacje AI, Sonus Connect 2.0 (Cloud Hub), tryb Offline, teksty LRC i natywna integracja z Arch Linux."
+    />
+    <meta property="og:image" content="%BASE_URL%og-card.svg" />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Sonus — Self-hosted ekosystem muzyczny" />
+    <meta
+      name="twitter:description"
+      content="YouTube, SoundCloud i lokalne pliki w jednym miejscu. Sonus Connect 2.0, AI pgvector, Offline, TV i Arch Linux."
+    />
+    <meta name="twitter:image" content="%BASE_URL%og-card.svg" />
+
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
+  </head>
+  <body class="bg-sonus-base text-sonus-text antialiased selection:bg-sonus-accent/30 selection:text-sonus-text">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

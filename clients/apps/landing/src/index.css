@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: #14131a;
+    color: #f2f0ea;
+    scroll-behavior: smooth;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  :focus-visible {
+    outline: 2px solid #ff6a3d;
+    outline-offset: 2px;
+  }
+}
+
+.sonus-hero-glow {
+  background:
+    radial-gradient(65% 55% at 50% 0%, rgba(255, 106, 61, 0.16) 0%, rgba(255, 106, 61, 0.03) 45%, transparent 75%),
+    radial-gradient(40% 35% at 85% 20%, rgba(107, 163, 107, 0.08) 0%, transparent 70%);
+}
+
+.sonus-card {
+  background: linear-gradient(180deg, rgba(32, 31, 41, 0.85) 0%, rgba(27, 26, 34, 0.92) 100%);
+  border: 1px solid rgba(53, 51, 63, 0.78);
+}
+
+.sonus-card-highlight {
+  background: linear-gradient(180deg, rgba(42, 33, 20, 0.65) 0%, rgba(27, 26, 34, 0.96) 100%);
+  border: 1px solid rgba(255, 106, 61, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 106, 61, 0.15), 0 18px 40px -20px rgba(255, 106, 61, 0.35);
+}
