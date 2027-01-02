@@ -57,6 +57,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/ws/connect", "/ws/connect/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/tv", "/tv/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/cast/stream/**").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/v1/cast/stream/**").permitAll()
                         .requestMatchers(

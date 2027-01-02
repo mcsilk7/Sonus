@@ -1,0 +1,7 @@
+android/
+ios/
+.expo/
+.env.local
+.env.production
+*.apk
+*.aab
