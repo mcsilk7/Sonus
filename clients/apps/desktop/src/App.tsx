@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { PlaylistSummary, Track } from '@sonus/shared';
+import { extractDeviceUserCode, type PlaylistSummary, type Track } from '@sonus/shared';
 import { CloudOff } from 'lucide-react';
 import { AlbumView } from './components/AlbumView';
 import { ArtistView } from './components/ArtistView';
@@ -12,6 +12,7 @@ import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
 import { LibraryView } from './components/LibraryView';
 import { LikedView } from './components/LikedView';
+import { LinkTvModal } from './components/LinkTvModal';
 import { NowPlayingView } from './components/NowPlayingView';
 import { PlayerBar } from './components/PlayerBar';
 import { PlaylistView } from './components/PlaylistView';
@@ -58,6 +59,24 @@ export function App() {
   const [likesRefreshNonce, setLikesRefreshNonce] = useState(0);
   const [queueOpen, setQueueOpen] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [linkTvOpen, setLinkTvOpen] = useState(false);
+  const [linkTvInitialCode, setLinkTvInitialCode] = useState('');
+
+  // Auto-open TV activation modal when launched with ?code=XXX-XXX
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+    const rawHref = `${window.location.search}${window.location.hash}`;
+    const codeMatch = rawHref.match(/[?&]code=([A-Za-z0-9-]+)/i);
+    if (codeMatch && codeMatch[1]) {
+      const formatted = extractDeviceUserCode(codeMatch[1]);
+      if (formatted.replace('-', '').length === 6) {
+        setLinkTvInitialCode(formatted);
+        setLinkTvOpen(true);
+      }
+    }
+  }, [isAuthenticated]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -419,6 +438,10 @@ export function App() {
             <SettingsView
               isSonusConnectActive={isSonusConnectActive}
               onNotify={showToast}
+              onOpenLinkTv={() => {
+                setLinkTvInitialCode('');
+                setLinkTvOpen(true);
+              }}
             />
           )}
 
@@ -521,6 +544,19 @@ export function App() {
         onSendRemoteCommand={connect.sendRemoteCommand}
         onReclaimToThisDevice={connect.reclaimToThisDevice}
         onLocalSeek={connect.publishLocalSeek}
+      />
+
+      <LinkTvModal
+        open={linkTvOpen}
+        initialCode={linkTvInitialCode}
+        onClose={() => {
+          setLinkTvOpen(false);
+          setLinkTvInitialCode('');
+        }}
+        onApproved={(code) => {
+          showToast(`Telewizor połączony (kod ${code})`);
+          void connect.refreshDevices();
+        }}
       />
     </div>
   );

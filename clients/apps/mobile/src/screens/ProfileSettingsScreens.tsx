@@ -21,6 +21,7 @@ interface ProfileScreenProps {
   onBack: () => void;
   onOpenSettings: () => void;
   onOpenDownloads?: () => void;
+  onOpenLinkTv?: () => void;
   onLogout: () => void;
 }
 
@@ -33,6 +34,7 @@ export function ProfileScreen({
   onBack,
   onOpenSettings,
   onOpenDownloads,
+  onOpenLinkTv,
   onLogout,
 }: ProfileScreenProps): React.JSX.Element {
   const storageUsage = useMobileOfflineStore((s) => s.storageUsage);
@@ -98,6 +100,12 @@ export function ProfileScreen({
 
         <View style={styles.block}>
           <Text style={styles.sectionLabel}>USTAWIENIA</Text>
+          {onOpenLinkTv ? (
+            <TouchableOpacity style={styles.row} onPress={onOpenLinkTv}>
+              <Text style={styles.rowLabel}>Połącz telewizor (Sonus TV)</Text>
+              <Text style={styles.chev}>›</Text>
+            </TouchableOpacity>
+          ) : null}
           {onOpenDownloads ? (
             <TouchableOpacity style={styles.row} onPress={onOpenDownloads}>
               <Text style={styles.rowLabel}>Pobrane utwory (Offline)</Text>
@@ -121,10 +129,15 @@ export function ProfileScreen({
 
 interface SettingsScreenProps {
   onBack: () => void;
+  onOpenLinkTv?: () => void;
   onLogout: () => void;
 }
 
-export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React.JSX.Element {
+export function SettingsScreen({
+  onBack,
+  onOpenLinkTv,
+  onLogout,
+}: SettingsScreenProps): React.JSX.Element {
   const shuffle = useMobilePlayerStore((s) => s.shuffle);
   const repeatMode = useMobilePlayerStore((s) => s.repeatMode);
   const autoplayEnabled = useMobilePlayerStore((s) => s.autoplayEnabled);
@@ -205,7 +218,28 @@ export function SettingsScreen({ onBack, onLogout }: SettingsScreenProps): React
           </View>
         ) : null}
 
-        <Text style={styles.sectionLabel}>TRYB OFFLINE I PAMIĘĆ</Text>
+        {onOpenLinkTv ? (
+          <>
+            <Text style={styles.sectionLabel}>SONUS TV</Text>
+            <TouchableOpacity
+              style={[styles.row, isEffectiveOffline && { opacity: 0.45 }]}
+              disabled={isEffectiveOffline}
+              onPress={onOpenLinkTv}
+            >
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={styles.rowLabel}>Połącz telewizor</Text>
+                <Text style={styles.rowHint}>
+                  Wpisz 6-znakowy kod PIN z ekranu TV lub wklej link z kodu QR
+                </Text>
+              </View>
+              <Text style={styles.chev}>›</Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
+
+        <Text style={[styles.sectionLabel, onOpenLinkTv ? { marginTop: 22 } : undefined]}>
+          TRYB OFFLINE I PAMIĘĆ
+        </Text>
         <TouchableOpacity style={styles.row} onPress={() => void handleToggleOffline()}>
           <View style={{ flex: 1, paddingRight: 12 }}>
             <Text style={styles.rowLabel}>Tryb Offline</Text>

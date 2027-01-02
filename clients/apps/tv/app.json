@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Sonus TV",
+    "slug": "sonus-tv",
+    "scheme": "sonus-tv",
+    "version": "1.0.4",
+    "orientation": "landscape",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": false,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#100F16"
+    },
+    "android": {
+      "package": "com.sonus.tv",
+      "versionCode": 5,
+      "backgroundColor": "#100F16",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FF6A3D"
+      },
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.WAKE_LOCK",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true,
+            "kotlinVersion": "1.9.25"
+          }
+        }
+      ],
+      "./plugins/withAndroidTv"
+    ]
+  }
+}

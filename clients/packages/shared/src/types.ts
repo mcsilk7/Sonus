@@ -42,6 +42,25 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface DeviceCodeResponse {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  interval: number;
+}
+
+export interface DeviceApproveResponse {
+  status: 'APPROVED';
+  userCode: string;
+  approvedAt: number;
+}
+
+export type DeviceTokenPollResult =
+  | { status: 'approved'; auth: AuthResponse }
+  | { status: 'pending'; interval: number; expiresIn: number }
+  | { status: 'expired'; message: string };
+
 export interface Track {
   id: string;
   sourceProvider: SourceProvider;

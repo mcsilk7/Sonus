@@ -5,6 +5,7 @@ import {
   HardDrive,
   RefreshCw,
   Trash2,
+  Tv,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -13,9 +14,14 @@ import { useOfflineStore } from '../lib/sonus';
 interface SettingsViewProps {
   isSonusConnectActive: boolean;
   onNotify: (message: string) => void;
+  onOpenLinkTv?: () => void;
 }
 
-export function SettingsView({ isSonusConnectActive, onNotify }: SettingsViewProps) {
+export function SettingsView({
+  isSonusConnectActive,
+  onNotify,
+  onOpenLinkTv,
+}: SettingsViewProps) {
   const isOnline = useOfflineStore((s) => s.isOnline);
   const manualOfflineMode = useOfflineStore((s) => s.manualOfflineMode);
   const storageUsage = useOfflineStore((s) => s.storageUsage);
@@ -85,8 +91,37 @@ export function SettingsView({ isSonusConnectActive, onNotify }: SettingsViewPro
     <div className="settings-page">
       <div className="page-header">
         <h2 className="page-title">Ustawienia</h2>
-        <p className="page-subtitle">Tryb Offline, pamięć lokalna oraz synchronizacja historii AI</p>
+        <p className="page-subtitle">
+          Sonus TV, Tryb Offline, pamięć lokalna oraz synchronizacja historii AI
+        </p>
       </div>
+
+      {/* Sonus TV Pairing Card */}
+      {onOpenLinkTv && (
+        <div className="settings-card">
+          <div className="settings-row">
+            <div className="settings-row-info">
+              <div className="settings-row-title">
+                <Tv size={16} />
+                <span>Połącz telewizor (Sonus TV)</span>
+              </div>
+              <p className="settings-row-desc">
+                Zaloguj aplikację Sonus na telewizorze bez wpisywania hasła pilotem — wpisz
+                6-znakowy kod wyświetlony na ekranie TV lub wklej link z kodu QR.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ width: 'auto', padding: '9px 18px', whiteSpace: 'nowrap' }}
+              disabled={isEffectiveOffline}
+              onClick={onOpenLinkTv}
+            >
+              Połącz telewizor
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Offline Mode Card */}
       <div className="settings-card">

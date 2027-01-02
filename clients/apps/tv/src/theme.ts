@@ -1,0 +1,17 @@
+export const tvColors = {
+  bgBase: '#100F16',
+  bgSurface: '#181722',
+  bgCard: '#1F1E2C',
+  bgCardFocused: '#292739',
+  bgOverlay: 'rgba(12, 11, 18, 0.78)',
+  borderSubtle: '#2C2A3B',
+  focusRing: '#FF6A3D',
+  focusGlow: 'rgba(255, 106, 61, 0.22)',
+  accent: '#FF6A3D',
+  accentSoft: 'rgba(255, 106, 61, 0.16)',
+  online: '#6CC070',
+  textPrimary: '#F7F6FA',
+  textSecondary: '#B3B1C3',
+  textMuted: '#78768C',
+  danger: '#E5645A',
+} as const;

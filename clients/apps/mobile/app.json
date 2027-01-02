@@ -2,6 +2,7 @@
   "expo": {
     "name": "Sonus",
     "slug": "sonus-mobile",
+    "scheme": "sonus",
     "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

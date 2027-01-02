@@ -9,6 +9,9 @@ import type {
   AutoplayRequest,
   CastUrlResponse,
   CreatePlaylistRequest,
+  DeviceApproveResponse,
+  DeviceCodeResponse,
+  DeviceTokenPollResult,
   DownloadResponse,
   ExploreChartsResponse,
   ExplorePlaylistDetailResponse,
@@ -74,6 +77,30 @@ export interface SonusApiClientOptions {
   baseUrl: string;
   storage?: TokenStorage;
   onSessionExpired?: () => void;
+}
+
+/**
+ * Extracts and formats a 6-character TV pairing PIN (`XXX-XXX`) from raw input
+ * (e.g. `k7m9p2`, `K7M 9P2`) or from a scanned QR URL / deep link
+ * (e.g. `https://.../tv/activate?code=K7M-9P2` or `sonus://tv/activate?code=K7M-9P2`).
+ */
+export function extractDeviceUserCode(input: string): string {
+  const trimmed = (input || '').trim();
+  if (!trimmed) {
+    return '';
+  }
+
+  let candidate = trimmed;
+  const queryMatch = trimmed.match(/[?&]code=([A-Za-z0-9-]+)/i);
+  if (queryMatch && queryMatch[1]) {
+    candidate = queryMatch[1];
+  }
+
+  const alnum = candidate.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6);
+  if (alnum.length > 3) {
+    return `${alnum.slice(0, 3)}-${alnum.slice(3)}`;
+  }
+  return alnum;
 }
 
 /**
@@ -188,6 +215,73 @@ export class SonusApiClient {
 
   async logout(): Promise<void> {
     await this.storage.setTokens(null);
+  }
+
+  // ---------------------------------------------------------------------------
+  // TV Device Code Flow (PIN + QR)
+  // ---------------------------------------------------------------------------
+
+  async requestDeviceCode(): Promise<DeviceCodeResponse> {
+    return this.request<DeviceCodeResponse>('/auth/device/code', {
+      method: 'POST',
+      skipAuth: true,
+    });
+  }
+
+  async approveDeviceCode(userCodeOrUrl: string): Promise<DeviceApproveResponse> {
+    const normalized = extractDeviceUserCode(userCodeOrUrl);
+    return this.request<DeviceApproveResponse>('/auth/device/approve', {
+      method: 'POST',
+      body: JSON.stringify({ userCode: normalized }),
+    });
+  }
+
+  async pollDeviceToken(deviceCode: string): Promise<DeviceTokenPollResult> {
+    const response = await fetch(`${this.baseUrl}/auth/device/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceCode: deviceCode.trim() }),
+    });
+
+    if (response.status === 200) {
+      const auth = (await response.json()) as AuthResponse;
+      await this.storage.setTokens({
+        accessToken: auth.accessToken,
+        refreshToken: auth.refreshToken,
+      });
+      return { status: 'approved', auth };
+    }
+
+    if (response.status === 202) {
+      const body = (await response.json().catch(() => ({}))) as {
+        interval?: number;
+        expiresIn?: number;
+      };
+      return {
+        status: 'pending',
+        interval: typeof body.interval === 'number' && body.interval > 0 ? body.interval : 3,
+        expiresIn: typeof body.expiresIn === 'number' ? body.expiresIn : 0,
+      };
+    }
+
+    if (response.status === 410) {
+      const body = (await response.json().catch(() => ({}))) as { message?: string };
+      return {
+        status: 'expired',
+        message: body.message || 'Kod urządzenia wygasł. Wygeneruj nowy kod.',
+      };
+    }
+
+    let message = `HTTP ${response.status}`;
+    try {
+      const errBody = (await response.json()) as ApiErrorPayload;
+      if (errBody?.message) {
+        message = errBody.message;
+      }
+    } catch {
+      // Non-JSON error body
+    }
+    throw new SonusApiError(response.status, message);
   }
 
   // ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Image,
+  Linking,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -13,6 +14,7 @@ import {
 } from 'react-native';
 import TrackPlayer from 'react-native-track-player';
 import {
+  extractDeviceUserCode,
   formatDurationMs,
   formatProviderLabel,
   formatRecommendationReason,
@@ -64,6 +66,7 @@ import { AlbumScreen, ArtistScreen, ExplorePlaylistScreen } from './screens/Arti
 import { AuthScreen } from './screens/AuthScreen';
 import { DetailScreen, type MobileCollection } from './screens/DetailScreen';
 import { DevicesModal } from './screens/DevicesModal';
+import { LinkTvModal } from './screens/LinkTvModal';
 import { DownloadsScreen } from './screens/DownloadsScreen';
 import { ExploreScreen } from './screens/ExploreScreen';
 import { PlayerScreen } from './screens/PlayerScreen';
@@ -124,6 +127,50 @@ export function App(): React.JSX.Element {
   const [tab, setTab] = useState<MainTab>('start');
   const [overlay, setOverlay] = useState<OverlayScreen>('none');
   const [devicesModalVisible, setDevicesModalVisible] = useState(false);
+  const [linkTvModalVisible, setLinkTvModalVisible] = useState(false);
+  const [linkTvInitialCode, setLinkTvInitialCode] = useState('');
+
+  // Handle deep links / QR scans (sonus://tv/activate?code=K7M-9P2 or https://.../tv/activate?code=...)
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+    const handleIncomingUrl = (url: string | null) => {
+      if (!url) {
+        return;
+      }
+      const match = url.match(/[?&]code=([A-Za-z0-9-]+)/i);
+      if (match && match[1]) {
+        const formatted = extractDeviceUserCode(match[1]);
+        if (formatted.replace('-', '').length === 6) {
+          setLinkTvInitialCode(formatted);
+          setLinkTvModalVisible(true);
+        }
+      }
+    };
+
+    void Linking.getInitialURL().then(handleIncomingUrl).catch(() => {});
+    const sub = Linking.addEventListener('url', (event) => {
+      handleIncomingUrl(event.url);
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [isAuthenticated]);
+
+  const linkTvModal = (
+    <LinkTvModal
+      visible={linkTvModalVisible}
+      initialCode={linkTvInitialCode}
+      onClose={() => {
+        setLinkTvModalVisible(false);
+        setLinkTvInitialCode('');
+      }}
+      onApproved={(code) => {
+        mobileConnectStore.getState().setNotice(`Telewizor połączony (kod ${code})`);
+      }}
+    />
+  );
   const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
   const [activeCollection, setActiveCollection] = useState<MobileCollection | null>(null);
   const [activeBrowseId, setActiveBrowseId] = useState<string | null>(null);
@@ -535,6 +582,7 @@ export function App(): React.JSX.Element {
           visible={devicesModalVisible}
           onClose={() => setDevicesModalVisible(false)}
         />
+        {linkTvModal}
         {addToPlaylistModal}
       </>
     );
@@ -622,8 +670,13 @@ export function App(): React.JSX.Element {
           onBack={() => setOverlay('none')}
           onOpenSettings={() => setOverlay('settings')}
           onOpenDownloads={() => setOverlay('downloads')}
+          onOpenLinkTv={() => {
+            setLinkTvInitialCode('');
+            setLinkTvModalVisible(true);
+          }}
           onLogout={handleLogout}
         />
+        {linkTvModal}
       </>
     );
   }
@@ -647,8 +700,13 @@ export function App(): React.JSX.Element {
         <StatusBar barStyle="light-content" backgroundColor={colors.bgBase} />
         <SettingsScreen
           onBack={() => setOverlay('profile')}
+          onOpenLinkTv={() => {
+            setLinkTvInitialCode('');
+            setLinkTvModalVisible(true);
+          }}
           onLogout={handleLogout}
         />
+        {linkTvModal}
       </>
     );
   }
@@ -1586,6 +1644,7 @@ export function App(): React.JSX.Element {
         visible={devicesModalVisible}
         onClose={() => setDevicesModalVisible(false)}
       />
+      {linkTvModal}
       {addToPlaylistModal}
 
       {/* Bottom Tab Bar (matching boards 01, 04, 06) */}
