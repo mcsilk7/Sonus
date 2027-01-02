@@ -340,6 +340,206 @@
       ]
     },
     {
+      "name": "02b. TV Device Code Flow",
+      "description": "Etap 22: Bezhasłowe logowanie aplikacji telewizyjnej Sonus TV (Device Code Flow: PIN + QR, TTL 300s w Redisie).",
+      "item": [
+        {
+          "name": "1. Request TV Device Code (Public)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Returns deviceCode, userCode (XXX-XXX), expiresIn=300 and verificationUri', function () {",
+                  "    pm.expect(body.deviceCode).to.be.a('string').and.have.lengthOf.at.least(32);",
+                  "    pm.expect(body.userCode).to.match(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/);",
+                  "    pm.expect(body.expiresIn).to.eql(300);",
+                  "    pm.expect(body.verificationUri).to.include(body.userCode);",
+                  "});",
+                  "pm.environment.set('tvDeviceCode', body.deviceCode);",
+                  "pm.environment.set('tvUserCode', body.userCode);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/device/code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "device",
+                "code"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2. Poll TV Device Token (Pending -> 202)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 202 Accepted while pending', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Returns authorization_pending status', function () {",
+                  "    pm.expect(body.status).to.eql('authorization_pending');",
+                  "    pm.expect(body.expiresIn).to.be.a('number').and.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceCode\": \"{{tvDeviceCode}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/device/token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "device",
+                "token"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3. Approve TV Device Code (JWT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Marks device code as APPROVED', function () {",
+                  "    pm.expect(body.status).to.eql('APPROVED');",
+                  "    pm.expect(body.userCode).to.eql(pm.environment.get('tvUserCode'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userCode\": \"{{tvUserCode}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/device/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "device",
+                "approve"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4. Poll TV Device Token (Approved -> 200 JWT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK after approval', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Issues ACCESS + REFRESH JWT tokens for approved user', function () {",
+                  "    pm.expect(body.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.refreshToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.tokenType).to.eql('Bearer');",
+                  "    pm.expect(body.user.id).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deviceCode\": \"{{tvDeviceCode}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/device/token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "device",
+                "token"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "03. Tracks Catalog",
       "item": [
         {

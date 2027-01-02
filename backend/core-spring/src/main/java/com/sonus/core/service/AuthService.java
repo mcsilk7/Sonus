@@ -91,6 +91,13 @@ public class AuthService {
         return UserResponse.from(user);
     }
 
+    @Transactional(readOnly = true)
+    public AuthResponse issueTokensForUser(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UnauthorizedException("User no longer exists"));
+        return issueTokens(user);
+    }
+
     private AuthResponse issueTokens(User user) {
         String accessToken = jwtService.generateAccessToken(user.getId(), user.getEmail(), user.getUsername());
         String refreshToken = jwtService.generateRefreshToken(user.getId(), user.getEmail(), user.getUsername());
