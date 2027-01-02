@@ -72,9 +72,10 @@ public class ConnectSessionService {
     public ConnectStateResponse getStateResponse(UUID userId) {
         long now = Instant.now().toEpochMilli();
         ConnectSessionStateDto session = loadSession(userId);
-        List<ConnectDeviceDto> devices = listOnlineDevices(userId, session.activeDeviceId());
-        if (session.activeDeviceId() != null
-                && devices.stream().noneMatch(d -> d.deviceId().equals(session.activeDeviceId()))) {
+        String activeId = session.activeDeviceId();
+        List<ConnectDeviceDto> devices = listOnlineDevices(userId, activeId);
+        if (activeId != null
+                && devices.stream().noneMatch(d -> d.deviceId().equals(activeId))) {
             // Active device is no longer online; preserve track/queue/position but clear active owner
             session = withUpdatedActiveDevice(session, null, false, now);
             saveSession(userId, session);
