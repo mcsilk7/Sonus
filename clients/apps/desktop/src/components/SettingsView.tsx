@@ -3,6 +3,7 @@ import { formatBytes } from '@sonus/shared';
 import {
   CloudOff,
   HardDrive,
+  Minimize2,
   RefreshCw,
   Trash2,
   Tv,
@@ -35,10 +36,52 @@ export function SettingsView({
 
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [minimizeToTray, setMinimizeToTray] = useState<boolean | null>(null);
 
   useEffect(() => {
     void refreshStorageUsage();
   }, [refreshStorageUsage]);
+
+  useEffect(() => {
+    const getPrefs = window.sonusDesktop?.prefs?.get;
+    if (!getPrefs) {
+      return;
+    }
+    let active = true;
+    void getPrefs()
+      .then((prefs) => {
+        if (active) {
+          setMinimizeToTray(Boolean(prefs.minimizeToTrayOnClose));
+        }
+      })
+      .catch(() => {
+        // Ignore if running outside Electron
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleMinimizeToTray = async () => {
+    const updatePrefs = window.sonusDesktop?.prefs?.update;
+    if (!updatePrefs || minimizeToTray === null) {
+      return;
+    }
+    const next = !minimizeToTray;
+    setMinimizeToTray(next);
+    try {
+      const saved = await updatePrefs({ minimizeToTrayOnClose: next });
+      setMinimizeToTray(saved.minimizeToTrayOnClose);
+      onNotify(
+        saved.minimizeToTrayOnClose
+          ? 'Zamykanie okna będzie minimalizować Sonus do zasobnika systemowego'
+          : 'Zamykanie okna będzie całkowicie wyłączać aplikację'
+      );
+    } catch {
+      setMinimizeToTray(!next);
+      onNotify('Nie udało się zapisać ustawienia zasobnika');
+    }
+  };
 
   const isEffectiveOffline = !isOnline || manualOfflineMode;
 
@@ -118,6 +161,33 @@ export function SettingsView({
               onClick={onOpenLinkTv}
             >
               Połącz telewizor
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* System Tray / Minimize on Close Card (Electron Desktop) */}
+      {minimizeToTray !== null && (
+        <div className="settings-card">
+          <div className="settings-row">
+            <div className="settings-row-info">
+              <div className="settings-row-title">
+                <Minimize2 size={16} />
+                <span>Minimalizuj do zasobnika przy zamykaniu</span>
+              </div>
+              <p className="settings-row-desc">
+                Po kliknięciu przycisku zamknięcia okna (X) aplikacja schowa się do zasobnika
+                systemowego i będzie dalej odtwarzać muzykę w tle.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={minimizeToTray}
+              className={`switch-track ${minimizeToTray ? 'on' : ''}`}
+              onClick={() => void handleToggleMinimizeToTray()}
+            >
+              <span className="switch-knob" />
             </button>
           </div>
         </div>

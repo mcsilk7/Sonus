@@ -14,7 +14,7 @@ on:
         default: ""
         type: string
       build_desktop_linux:
-        description: "Build Desktop Linux (AppImage + .deb)"
+        description: "Build Desktop Linux (pacman + tar.gz + AppImage)"
         type: boolean
         default: true
       build_desktop_windows:
@@ -45,7 +45,7 @@ env:
 
 jobs:
   desktop-linux:
-    name: Desktop Linux (AppImage + deb)
+    name: Desktop Linux (pacman + tar.gz + AppImage)
     if: github.event_name == 'push' || inputs.build_desktop_linux
     runs-on: ubuntu-latest
     defaults:
@@ -73,7 +73,7 @@ jobs:
       - name: Build @sonus/shared
         run: pnpm --filter @sonus/shared build
 
-      - name: Build Linux AppImage & deb
+      - name: Build Linux pacman, tar.gz & AppImage
         env:
           VITE_API_BASE_URL: ${{ env.SONUS_API_URL }}
         run: pnpm --filter @sonus/desktop dist:linux
@@ -84,7 +84,8 @@ jobs:
           name: desktop-linux
           path: |
             clients/apps/desktop/release/*.AppImage
-            clients/apps/desktop/release/*.deb
+            clients/apps/desktop/release/*.pacman
+            clients/apps/desktop/release/*.tar.gz
           if-no-files-found: error
 
   desktop-windows:
@@ -343,7 +344,7 @@ jobs:
 
             ### Pobieranie
             - **Windows (x64):** `Sonus Setup *.exe` (instalator) lub `Sonus *.exe` (portable)
-            - **Linux (x64):** `Sonus-*.AppImage` lub `sonus_*_amd64.deb`
+            - **Linux / Arch Linux (x64):** `sonus-*-linux-x64.pacman`, `sonus-*-linux-x64.tar.gz` lub `sonus-*-linux-x64.AppImage`
             - **macOS (Apple Silicon / Intel):** `Sonus-*-arm64.dmg` / `Sonus-*.dmg` *(po instalacji uruchom raz: `xattr -cr /Applications/Sonus.app`)*
             - **Android (arm64):** `Sonus-android.apk`
             - **iOS (iPhone):** `Sonus-ios-unsigned.ipa` *(instalacja przez SideStore / AltStore / Sideloadly)*

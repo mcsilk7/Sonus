@@ -147,8 +147,8 @@ export class OfflineStorageManager {
   private readonly metadataPath: string;
   private readonly activeControllers = new Map<string, AbortController>();
 
-  constructor(userDataPath: string) {
-    this.baseDir = path.join(userDataPath, 'offline');
+  constructor(offlineBaseDir: string, useDirectPath = false) {
+    this.baseDir = useDirectPath ? offlineBaseDir : path.join(offlineBaseDir, 'offline');
     this.audioDir = path.join(this.baseDir, 'audio');
     this.coverDir = path.join(this.baseDir, 'covers');
     this.metadataPath = path.join(this.baseDir, 'metadata.json');
@@ -335,6 +335,13 @@ export class OfflineStorageManager {
     }
     const found = await this.findTrackFile(this.coverDir, trackId.trim());
     return found ? `sonus-offline://cover/${trackId.trim()}` : null;
+  }
+
+  async getLocalCoverFilePath(trackId: string): Promise<string | null> {
+    if (!SAFE_ID_REGEX.test(trackId.trim())) {
+      return null;
+    }
+    return this.findTrackFile(this.coverDir, trackId.trim());
   }
 
   async getStorageUsage(): Promise<ElectronStorageUsage> {

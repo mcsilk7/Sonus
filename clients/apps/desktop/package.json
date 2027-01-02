@@ -9,7 +9,7 @@
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev:web": "vite",
-    "dev:electron": "tsc -p tsconfig.electron.json && wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .",
+    "dev:electron": "tsc -p tsconfig.electron.json && wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 ELECTRON_OZONE_PLATFORM_HINT=auto electron .",
     "dev": "concurrently -k -n vite,electron \"pnpm dev:web\" \"pnpm dev:electron\"",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json && vite build",
     "dist:linux": "pnpm build && electron-builder --linux",
@@ -25,6 +25,9 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^5.0.3"
+  },
+  "optionalDependencies": {
+    "@jellybrick/mpris-service": "^2.2.4"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

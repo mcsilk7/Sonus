@@ -135,6 +135,8 @@ export function PlayerBar({
   const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
 
   const lastForwardedUrlRef = useRef<string | null>(null);
+  const lastMediaPushAtRef = useRef(0);
+  const lastMediaSignatureRef = useRef('');
   const [interpolatedRemotePosMs, setInterpolatedRemotePosMs] = useState(0);
 
   // Smooth local progress bar interpolation when acting as a remote controller (zero network spam)
@@ -343,12 +345,177 @@ export function PlayerBar({
   };
 
   const handleVolumeChange = (nextVol: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVol));
     if (isRemoteMode) {
-      void onSendRemoteCommand('SET_VOLUME', { volume: nextVol });
+      void onSendRemoteCommand('SET_VOLUME', { volume: clamped });
       return;
     }
-    setVolume(nextVol);
+    setVolume(clamped);
   };
+
+  // Keep refs to latest playback handlers so MPRIS2 / Tray / CLI IPC listener never churns
+  const mediaHandlersRef = useRef({
+    play: () => {},
+    pause: () => {},
+    playpause: () => {},
+    stop: () => {},
+    next: () => {},
+    previous: () => {},
+    seekRelative: (_offsetMs: number) => {},
+    seekAbsolute: (_positionMs: number) => {},
+    setVolume: (_vol: number) => {},
+  });
+
+  mediaHandlersRef.current = {
+    play: () => {
+      if (isRemoteMode) {
+        void onSendRemoteCommand('PLAY');
+        return;
+      }
+      if (!isPlaying && currentTrack) {
+        togglePlayPause();
+      }
+    },
+    pause: () => {
+      if (isRemoteMode) {
+        void onSendRemoteCommand('PAUSE');
+        return;
+      }
+      if (isPlaying) {
+        togglePlayPause();
+      }
+    },
+    playpause: () => handlePlayPauseClick(),
+    stop: () => {
+      if (isRemoteMode) {
+        void onSendRemoteCommand('PAUSE');
+        void onSendRemoteCommand('SEEK', { positionMs: 0 });
+        return;
+      }
+      if (isPlaying) {
+        setIsPlaying(false);
+      }
+      handleSeek(0);
+    },
+    next: () => handleNextClick(),
+    previous: () => handlePreviousClick(),
+    seekRelative: (offsetMs: number) => {
+      const target = Math.max(
+        0,
+        Math.min(Math.max(displayedDurationMs, displayedTrack?.durationMs ?? 0), displayedPositionMs + offsetMs)
+      );
+      handleSeek(target);
+    },
+    seekAbsolute: (posMs: number) => {
+      const cap = Math.max(displayedDurationMs, displayedTrack?.durationMs ?? 0);
+      const target = cap > 0 ? Math.max(0, Math.min(cap, posMs)) : Math.max(0, posMs);
+      handleSeek(target);
+    },
+    setVolume: (vol: number) => handleVolumeChange(vol),
+  };
+
+  // Subscribe to Main Process MPRIS2 / Tray / CLI commands
+  useEffect(() => {
+    const onCommand = window.sonusDesktop?.media?.onCommand;
+    if (!onCommand) {
+      return;
+    }
+    return onCommand((cmd) => {
+      const h = mediaHandlersRef.current;
+      switch (cmd.type) {
+        case 'play':
+          h.play();
+          break;
+        case 'pause':
+          h.pause();
+          break;
+        case 'playpause':
+          h.playpause();
+          break;
+        case 'stop':
+          h.stop();
+          break;
+        case 'next':
+          h.next();
+          break;
+        case 'previous':
+          h.previous();
+          break;
+        case 'seek_relative':
+          h.seekRelative(cmd.offsetMs);
+          break;
+        case 'seek_absolute':
+          h.seekAbsolute(cmd.positionMs);
+          break;
+        case 'set_volume':
+          h.setVolume(cmd.volume);
+          break;
+        default:
+          break;
+      }
+    });
+  }, []);
+
+  // Push unified playback state (local or Sonus Connect 2.0 remote) to Main Process MPRIS2 + Tray
+  useEffect(() => {
+    const updateMediaState = window.sonusDesktop?.media?.updateState;
+    if (!updateMediaState) {
+      return;
+    }
+    const playbackStatus: 'Playing' | 'Paused' | 'Stopped' = !displayedTrack
+      ? 'Stopped'
+      : displayedIsPlaying
+        ? 'Playing'
+        : 'Paused';
+    const hasQueue = isRemoteMode
+      ? Boolean(remotePlaybackState && (remotePlaybackState.queue.length > 0 || displayedTrack))
+      : queueLength > 0 || Boolean(displayedTrack);
+
+    const coreSig = [
+      displayedTrack?.id ?? '',
+      displayedTrack?.title ?? '',
+      displayedTrack?.artist ?? '',
+      displayedTrack?.album ?? '',
+      displayedTrack?.coverUrl ?? '',
+      playbackStatus,
+      Math.round(displayedVolume * 100),
+      Math.round(displayedDurationMs),
+      hasQueue ? '1' : '0',
+    ].join('|');
+
+    const now = Date.now();
+    const coreChanged = coreSig !== lastMediaSignatureRef.current;
+    if (!coreChanged && now - lastMediaPushAtRef.current < 1500) {
+      return;
+    }
+
+    lastMediaSignatureRef.current = coreSig;
+    lastMediaPushAtRef.current = now;
+
+    updateMediaState({
+      trackId: displayedTrack?.id ?? null,
+      title: displayedTrack?.title ?? null,
+      artist: displayedTrack?.artist ?? null,
+      album: displayedTrack?.album ?? null,
+      coverUrl: displayedTrack?.coverUrl ?? null,
+      durationMs: Math.max(0, Math.round(displayedDurationMs || displayedTrack?.durationMs || 0)),
+      positionMs: Math.max(0, Math.round(displayedPositionMs)),
+      playbackStatus,
+      volume: displayedVolume,
+      canGoNext: hasQueue,
+      canGoPrevious: hasQueue,
+      canSeek: Boolean(displayedTrack && (displayedDurationMs > 0 || (displayedTrack.durationMs ?? 0) > 0)),
+    });
+  }, [
+    displayedTrack,
+    displayedIsPlaying,
+    displayedPositionMs,
+    displayedDurationMs,
+    displayedVolume,
+    isRemoteMode,
+    remotePlaybackState,
+    queueLength,
+  ]);
 
   const handleMuteClick = () => {
     if (isRemoteMode) {

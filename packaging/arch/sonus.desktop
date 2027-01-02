@@ -1,0 +1,25 @@
+[Desktop Entry]
+Name=Sonus
+GenericName=Music Player
+Comment=Self-hosted music streaming client with AI recommendations and offline mode
+Exec=/usr/bin/sonus %U
+Icon=sonus
+Type=Application
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=sonus
+StartupNotify=true
+MimeType=x-scheme-handler/sonus;
+Actions=PlayPause;Next;Previous;
+
+[Desktop Action PlayPause]
+Name=Odtwarzaj / Pauza
+Exec=/usr/bin/sonus --toggle
+
+[Desktop Action Next]
+Name=Następny utwór
+Exec=/usr/bin/sonus --next
+
+[Desktop Action Previous]
+Name=Poprzedni utwór
+Exec=/usr/bin/sonus --prev

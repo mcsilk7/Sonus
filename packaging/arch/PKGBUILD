@@ -1,0 +1,96 @@
+# Maintainer: Sonus <sonus@mcsilk7.local>
+pkgname=sonus-bin
+_pkgname=sonus
+pkgver=1.0.4
+pkgrel=1
+pkgdesc="Self-hosted music streaming desktop client with AI recommendations, offline mode, and Sonus Connect"
+arch=('x86_64')
+_repo_owner="mcsilk7"
+_repo_name="Sonus"
+url="https://github.com/${_repo_owner}/${_repo_name}"
+license=('MIT')
+depends=(
+  'gtk3'
+  'nss'
+  'alsa-lib'
+  'libxss'
+  'libxtst'
+  'xdg-utils'
+  'at-spi2-core'
+  'libsecret'
+  'hicolor-icon-theme'
+)
+optdepends=(
+  'playerctl: MPRIS2 media control from CLI, Waybar, Hyprland, and Sway'
+  'libnotify: desktop notifications support'
+  'libayatana-appindicator: system tray icon support on GNOME and panels using AppIndicator'
+)
+provides=("${_pkgname}")
+conflicts=("${_pkgname}")
+options=('!strip' '!debug')
+
+source=(
+  "${_pkgname}-${pkgver}-linux-x64.tar.gz::https://github.com/${_repo_owner}/${_repo_name}/releases/download/v${pkgver}/${_pkgname}-${pkgver}-linux-x64.tar.gz"
+  "sonus-wrapper.sh"
+  "sonus.desktop"
+)
+# Zaktualizuj sumę kontrolną przy publikacji release'u (zostanie zautomatyzowane w Etapie 26 CI/CD):
+#   updpkgsums
+sha256sums=(
+  'SKIP'
+  'SKIP'
+  'SKIP'
+)
+
+package() {
+  local _src_dir="${srcdir}/${_pkgname}-${pkgver}-linux-x64"
+  if [[ ! -d "${_src_dir}" ]]; then
+    # Fallback when archive extracts directly into a single top-level directory
+    _src_dir="$(find "${srcdir}" -maxdepth 2 -type f -name 'sonus' -printf '%h\n' | head -n 1)"
+  fi
+
+  install -d "${pkgdir}/opt/${_pkgname}"
+  cp -a "${_src_dir}/." "${pkgdir}/opt/${_pkgname}/"
+  chmod 755 "${pkgdir}/opt/${_pkgname}/sonus"
+
+  # Electron chrome-sandbox permissions if present
+  if [[ -f "${pkgdir}/opt/${_pkgname}/chrome-sandbox" ]]; then
+    chmod 4755 "${pkgdir}/opt/${_pkgname}/chrome-sandbox"
+  fi
+
+  # Wrapper script reading ~/.config/sonus-flags.conf
+  install -Dm755 "${srcdir}/sonus-wrapper.sh" "${pkgdir}/usr/bin/${_pkgname}"
+
+  # Desktop entry
+  install -Dm644 "${srcdir}/sonus.desktop" "${pkgdir}/usr/share/applications/${_pkgname}.desktop"
+
+  # Hicolor icons (prefer extracted resources/icons from tar.gz so AUR builds work standalone)
+  local _icon_src=""
+  for _candidate in \
+    "${_src_dir}/resources/icons" \
+    "${_src_dir}/resources/app.asar.unpacked/dist/icon.png" \
+    "${_src_dir}/resources/icon.png" \
+    "${startdir}/../../clients/apps/desktop/build/icons"
+  do
+    if [[ -d "${_candidate}" ]]; then
+      for _size in 16 24 32 48 64 128 256 512; do
+        if [[ -f "${_candidate}/${_size}x${_size}.png" ]]; then
+          install -Dm644 "${_candidate}/${_size}x${_size}.png" \
+            "${pkgdir}/usr/share/icons/hicolor/${_size}x${_size}/apps/${_pkgname}.png"
+        fi
+      done
+      _icon_src="installed"
+      break
+    elif [[ -f "${_candidate}" ]]; then
+      install -Dm644 "${_candidate}" \
+        "${pkgdir}/usr/share/icons/hicolor/512x512/apps/${_pkgname}.png"
+      _icon_src="installed"
+      break
+    fi
+  done
+
+  if [[ -z "${_icon_src}" && -f "${startdir}/../../clients/apps/desktop/build/icon.png" ]]; then
+    install -Dm644 "${startdir}/../../clients/apps/desktop/build/icon.png" \
+      "${pkgdir}/usr/share/icons/hicolor/512x512/apps/${_pkgname}.png"
+  fi
+}

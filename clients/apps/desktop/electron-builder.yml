@@ -15,21 +15,54 @@ files:
 
 asar: true
 
+protocols:
+  - name: Sonus Protocol
+    schemes:
+      - sonus
+
 linux:
-  icon: build/icon.png
-  category: AudioVideo
+  icon: build/icons
+  category: AudioVideo;Audio;Player;
   maintainer: Sonus <sonus@mcsilk7.local>
   executableName: sonus
+  executableArgs:
+    - --ozone-platform-hint=auto
+  extraResources:
+    - from: build/icons
+      to: icons
+      filter:
+        - "*.png"
+  mimeTypes:
+    - x-scheme-handler/sonus
+  desktop:
+    Name: Sonus
+    GenericName: Music Player
+    Comment: Self-hosted music streaming client
+    StartupWMClass: sonus
+    StartupNotify: "true"
+  artifactName: sonus-${version}-linux-${arch}.${ext}
   target:
+    - target: pacman
+      arch:
+        - x64
+    - target: tar.gz
+      arch:
+        - x64
     - target: AppImage
       arch:
         - x64
-    - target: deb
-      arch:
-        - x64
 
-deb:
-  artifactName: sonus_${version}_${arch}.${ext}
+pacman:
+  depends:
+    - gtk3
+    - nss
+    - alsa-lib
+    - libxss
+    - libxtst
+    - xdg-utils
+    - at-spi2-core
+    - libsecret
+    - hicolor-icon-theme
 
 win:
   icon: build/icon.ico

@@ -71,20 +71,30 @@ export function App() {
   const [activeImportJob, setActiveImportJob] = useState<ImportJobResponse | null>(null);
   const notifiedCompletedJobIdRef = useRef<string | null>(null);
 
-  // Auto-open TV activation modal when launched with ?code=XXX-XXX
+  // Auto-open TV activation modal when launched with ?code=XXX-XXX or sonus:// deep link
   useEffect(() => {
     if (!isAuthenticated) {
       return;
     }
-    const rawHref = `${window.location.search}${window.location.hash}`;
-    const codeMatch = rawHref.match(/[?&]code=([A-Za-z0-9-]+)/i);
-    if (codeMatch && codeMatch[1]) {
-      const formatted = extractDeviceUserCode(codeMatch[1]);
-      if (formatted.replace('-', '').length === 6) {
-        setLinkTvInitialCode(formatted);
-        setLinkTvOpen(true);
+    const handleRawCodeUrl = (raw: string) => {
+      const codeMatch = raw.match(/[?&]code=([A-Za-z0-9-]+)/i);
+      if (codeMatch && codeMatch[1]) {
+        const formatted = extractDeviceUserCode(codeMatch[1]);
+        if (formatted.replace('-', '').length === 6) {
+          setLinkTvInitialCode(formatted);
+          setLinkTvOpen(true);
+        }
       }
-    }
+    };
+
+    handleRawCodeUrl(`${window.location.search}${window.location.hash}`);
+
+    const unsubscribe = window.sonusDesktop?.onDeepLink?.((url) => {
+      handleRawCodeUrl(url);
+    });
+    return () => {
+      unsubscribe?.();
+    };
   }, [isAuthenticated]);
 
   const showToast = useCallback((message: string) => {

@@ -15,6 +15,19 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): Unsubscr
 contextBridge.exposeInMainWorld('sonusDesktop', {
   platform: process.platform,
   getDeviceInfo: () => ipcRenderer.invoke('sonus-device:get-info'),
+  pickPlaylistImportFile: () => ipcRenderer.invoke('sonus-playlist:pick-import-file'),
+  onDeepLink: (cb: (url: string) => void): Unsubscribe =>
+    subscribe<string>('sonus-app:deep-link', cb),
+  prefs: {
+    get: () => ipcRenderer.invoke('sonus-prefs:get'),
+    update: (patch: { minimizeToTrayOnClose?: boolean }) =>
+      ipcRenderer.invoke('sonus-prefs:update', patch),
+  },
+  media: {
+    updateState: (state: unknown) => ipcRenderer.send('sonus-media:update-state', state),
+    onCommand: <T,>(cb: (command: T) => void): Unsubscribe =>
+      subscribe<T>('sonus-media:command', cb),
+  },
   offline: {
     downloadFile: (params: unknown) =>
       ipcRenderer.invoke('sonus-offline:download', params),

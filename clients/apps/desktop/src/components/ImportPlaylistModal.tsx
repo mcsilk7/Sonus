@@ -109,8 +109,17 @@ export function ImportPlaylistModal({
         onClose();
       }
     };
+    const preventWindowDrop = (e: globalThis.DragEvent) => {
+      e.preventDefault();
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('dragover', preventWindowDrop);
+    window.addEventListener('drop', preventWindowDrop);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('dragover', preventWindowDrop);
+      window.removeEventListener('drop', preventWindowDrop);
+    };
   }, [onClose, open, uploading]);
 
   if (!open) {
@@ -145,6 +154,33 @@ export function ImportPlaylistModal({
     const file = e.target.files?.[0] ?? null;
     pickFile(file);
     e.target.value = '';
+  };
+
+  const handleOpenFilePicker = async () => {
+    if (uploading) return;
+    const nativePicker = window.sonusDesktop?.pickPlaylistImportFile;
+    if (nativePicker) {
+      setError(null);
+      try {
+        const picked = await nativePicker();
+        if (!picked) {
+          return;
+        }
+        const copy = new Uint8Array(picked.bytes.byteLength);
+        copy.set(picked.bytes);
+        const file = new File([copy.buffer], picked.name, {
+          type: 'application/octet-stream',
+        });
+        pickFile(file);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Nie udało się odczytać wybranego pliku.';
+        // Electron IPC wraps Error messages with "Error invoking remote method '...': Error: ..."
+        const cleaned = msg.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');
+        setError(cleaned);
+      }
+      return;
+    }
+    fileInputRef.current?.click();
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -592,7 +628,7 @@ export function ImportPlaylistModal({
               }}
               onDragLeave={() => setDragging(false)}
               onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => void handleOpenFilePicker()}
               style={{
                 border: `1.5px dashed ${dragging ? 'var(--accent)' : 'var(--border-pill)'}`,
                 background: dragging ? 'rgba(255, 106, 61, 0.08)' : 'var(--bg-base)',

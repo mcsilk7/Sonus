@@ -12,6 +12,42 @@ export interface DesktopDeviceInfo {
   platform: string;
 }
 
+export interface PickedPlaylistImportFile {
+  name: string;
+  size: number;
+  bytes: Uint8Array;
+}
+
+export interface DesktopPreferences {
+  minimizeToTrayOnClose: boolean;
+}
+
+export type DesktopMediaCommand =
+  | { type: 'play' }
+  | { type: 'pause' }
+  | { type: 'playpause' }
+  | { type: 'stop' }
+  | { type: 'next' }
+  | { type: 'previous' }
+  | { type: 'seek_relative'; offsetMs: number }
+  | { type: 'seek_absolute'; positionMs: number }
+  | { type: 'set_volume'; volume: number };
+
+export interface DesktopMediaStatePayload {
+  trackId: string | null;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  coverUrl: string | null;
+  durationMs: number;
+  positionMs: number;
+  playbackStatus: 'Playing' | 'Paused' | 'Stopped';
+  volume: number;
+  canGoNext: boolean;
+  canGoPrevious: boolean;
+  canSeek: boolean;
+}
+
 export interface SonusDesktopOfflineBridge {
   downloadFile: (params: {
     trackId: string;
@@ -34,6 +70,16 @@ export interface SonusDesktopOfflineBridge {
 export interface SonusDesktopBridge {
   platform: string;
   getDeviceInfo?: () => Promise<DesktopDeviceInfo>;
+  pickPlaylistImportFile?: () => Promise<PickedPlaylistImportFile | null>;
+  onDeepLink?: (cb: (url: string) => void) => () => void;
+  prefs?: {
+    get: () => Promise<DesktopPreferences>;
+    update: (patch: Partial<DesktopPreferences>) => Promise<DesktopPreferences>;
+  };
+  media?: {
+    updateState: (state: DesktopMediaStatePayload) => void;
+    onCommand: (cb: (command: DesktopMediaCommand) => void) => () => void;
+  };
   offline?: SonusDesktopOfflineBridge;
 }
 
